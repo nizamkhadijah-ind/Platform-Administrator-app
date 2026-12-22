@@ -114,7 +114,10 @@ Fakta yang diketahui:
 - namespace: com.nizamkhadijah.laundrymanagement.
 - Aplikasi operasional bersifat offline-first.
 - Laundry memiliki konsep lisensi/cache lokal terbatas dan konfigurasi pinned public key.
-- Lisensi aplikasi, kredit transaksi mitra, dan poin loyalitas adalah hak/saldo berbeda.
+- Lisensi aplikasi, kredit transaksi mitra, dan poin loyalitas adalah hak/saldo berbeda; ketiganya wajib memiliki model data, ledger, expiry, dan aturan penggunaan yang terpisah.
+- **Perbedaan model bisnis Laundry yang teridentifikasi dari dokumen:** PROJECT_BASELINE membedakan pelanggan umum berlangganan (tidak dibatasi kredit transaksi) dan Laundry mitra program parfum (menggunakan kredit transaksi per order). Kredit mitra diberikan per lot, berlaku 12 bulan, dan dikonsumsi dengan FEFO; ketika kredit habis, order baru dikunci sementara akses data dan backup/migrasi tetap tersedia. Poin loyalitas merupakan saldo terpisah.
+- **Konflik sumber yang belum boleh diasumsikan selesai:** docs/01-PRD.md Laundry saat ini menyatakan setiap order mengonsumsi satu kredit aplikasi, sedangkan docs/PROJECT_BASELINE.md menyatakan pelanggan umum tidak memiliki batas kredit transaksi dan kredit hanya relevan untuk mitra program parfum. Karena dua dokumen sumber bertentangan, pemetaan final model langganan/kredit per jenis tenant ditandai [PENDING] sampai dokumen Laundry direkonsiliasi. Admin App harus mendukung pemisahan lisensi, subscription entitlement, dan transaction-credit ledger agar konflik ini tidak memaksa pencampuran hak.
+- Untuk Laundry, kebijakan demo, grace period, status setelah grace, harga/paket, serta entitlement per paket belum dikunci sebagai aturan final Admin App. Jangan menyalin demo 14 hari dan grace 30 hari milik POS Parfum.
 - Admin pusat dan lisensi penuh merupakan bagian pengembangan lanjutan, bukan bukti bahwa integrasi QR sudah tersedia.
 
 Status:
@@ -122,7 +125,7 @@ Status:
 - Tidak boleh mengasumsikan QR POS kompatibel dengan Laundry.
 - Tidak boleh membuat atau mengubah kode maupun dokumen di repository Laundry dalam proyek Admin App.
 - Kekurangan spesifikasi Laundry yang diperlukan untuk integrasi Admin App ditetapkan melalui dokumen Admin App ini dan dokumen teknis berikutnya.
-- Integrasi Laundry baru dapat diaktifkan setelah kontrak adapter dan implementasi pada aplikasi Laundry tersedia serta diverifikasi.
+- Integrasi QR Laundry dikerjakan setelah Admin App selesai dibangun; adapter tetap nonaktif selama kontrak QR dan implementasi Laundry belum tersedia serta diverifikasi. Product Registry dan Shared License Core tetap menyiapkan dukungan produk Laundry sejak awal.
 
 ## 7. Model Identitas dan Isolasi Data
 
