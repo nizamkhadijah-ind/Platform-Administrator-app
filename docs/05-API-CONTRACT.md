@@ -32,7 +32,39 @@ Jangan membuat Retrofit/server/API URL hanya untuk memenuhi istilah "API". Backe
 
 Bentuk di bawah adalah kontrak logis. Implementasi Kotlin dapat memakai sealed result/domain model; nama tipe harus konsisten dengan dokumen ini.
 
-### 3.1 Product Registry
+#### 3.0 Administrator Bootstrap, Lock, and Key Lifecycle
+
+**GetAdministratorSetupState**
+Response: setupRequired, pinConfigured, activeSigningKeyStatus, recoveryRequired.
+
+**BootstrapAdministrator**
+Request: pin (transient), pinConfirmation (transient), keyCreationRequest.
+Response: setupCompleted, signingKeyId, publicKeyFingerprint.
+
+Aturan:
+- Setup hanya sekali pada database yang belum memiliki verifier PIN dan otoritas aktif.
+- PIN dan konfirmasi harus cocok; simpan verifier salted, bukan PIN.
+- Buat key melalui SigningService/Android Keystore; private key tidak pernah keluar dari provider.
+- Bootstrap dan penetapan state/key metadata dilakukan atomik sejauh kemampuan platform; kegagalan harus meninggalkan setup aman dan dapat diulang.
+- Setelah bootstrap, pembukaan aplikasi memerlukan PIN atau biometrik yang telah diikat ke autentikasi lokal.
+- Ubah PIN memerlukan PIN lama atau autentikasi ulang yang sah.
+- Lupa PIN tidak memiliki bypass lokal; hanya Root-authorized recovery yang boleh menginisialisasi ulang kredensial.
+
+**ChangeAdministratorPin**
+Request: currentPin, newPin, newPinConfirmation (semua transient).
+Response: changed.
+
+**RecoverAdministratorAuthority**
+Request: newAdministratorPublicKey, rootAuthorization, validatedBackupToken, reauthenticationProof.
+Response: newKeyId, recoveryCompleted, auditEventId.
+
+Aturan key lifecycle:
+- Generate, activate, retire, dan revoke key harus tercatat pada audit.
+- Public key/fingerprint boleh diekspor; private key tidak boleh diekspor.
+- Rotasi tidak menghapus metadata key lama yang masih diperlukan untuk verifikasi histori.
+- Algoritma, canonicalization, sertifikat Root, dan format otorisasi tetap pending sampai kontrak resmi disetujui.
+
+## 3.1 Product Registry
 
 **CreateProduct**
 Request:
@@ -95,9 +127,22 @@ Validasi:
 - revoked/suspended tidak dapat diotorisasi otomatis.
 
 **ChangeDeviceStatus**
-Request: deviceRef, action, reason, reauthenticationProof.
+Request: deviceRef, action (SUSPEND/REVOKE/REACTIVATE bila kebijakan mengizinkan), reason, reauthenticationProof.
 Response: status, occurredAt, auditEventId.
-Error: NOT_FOUND, BINDING_MISMATCH, RECOVERY_NOT_AUTHORIZED, CONFLICT.
+
+**TransferDeviceAuthorization**
+Request: sourceDeviceRef, targetDeviceId, targetDeviceLabel?, appVersion?, contractVersion?, reason, reauthenticationProof.
+Response: sourceDeviceStatus=REVOKED, targetDeviceRef, targetDeviceStatus, bindingHistoryIds, auditEventId.
+
+Validasi transfer:
+- Source harus ACTIVE dan terikat pada tenant/product yang dimaksud.
+- Target device identity harus valid; target yang sudah terikat tenant lain tidak boleh ditimpa.
+- Periksa max_devices dan entitlement sebelum mutasi.
+- Transfer satu transaksi: cabut binding/otorisasi lama, buat atau resolve binding target, tulis histori source dan target, serta audit.
+- Jika salah satu langkah gagal, seluruh transaksi rollback; jangan ada dua perangkat aktif karena transfer parsial.
+- Transfer tidak menghapus license/issuance historis; penerbitan lisensi baru tetap mengikuti alur QR dan sequence.
+
+Error: NOT_FOUND, BINDING_MISMATCH, DEVICE_LIMIT_REACHED, RECOVERY_NOT_AUTHORIZED, CONFLICT, VALIDATION_ERROR.
 
 ### 3.4 Plans & Subscriptions
 
@@ -195,7 +240,7 @@ Response: licenseId, newStatus, auditEventId.
 Request: tenantId, optional deviceRef, pagination.
 Response: daftar issuance berurutan berdasarkan issuedAt/sequence.
 
-Aturan: sequence monotonik untuk binding sesuai kontrak; perubahan status tidak menghapus issuance historis. Revocation pada perangkat offline tidak dijanjikan instan.
+Aturan lifecycle: sequence monotonik untuk binding sesuai kontrak; perubahan status tidak menghapus issuance historis. Perubahan plan/entitlement membuat snapshot baru untuk issuance berikutnya dan tidak mengubah snapshot lisensi lama. Status lisensi dikelola eksplisit melalui ISSUED/ACTIVE/SUSPENDED/REVOKED/SUPERSEDED; setiap suspend/revoke memerlukan alasan, autentikasi ulang, dan audit. Subscription mengikuti transisi PENDING/TRIAL/ACTIVE/GRACE/EXPIRED/SUSPENDED/CANCELLED sesuai waktu dan kebijakan produk; evaluasi expiry/grace idempotent dan dapat dijalankan lokal saat aplikasi dibuka. Revocation pada perangkat offline tidak dijanjikan instan.
 
 ### 3.8 Credit Management — Mitra Parfum
 
@@ -225,9 +270,11 @@ Validasi:
 
 **QueryAuditEvents**
 Request: filter entityType?, entityId?, action?, outcome?, from?, to?, page, pageSize.
-Response: daftar event read-only.
+Response: daftar event read-only dengan eventId, actorType/actorId, action, entityType/entityId, outcome, reason, occurredAt, dan metadata aman yang disanitasi. Detail event dapat menampilkan ringkasan perubahan before/after bila metadata memuatnya; jangan menampilkan secret.
 
-Tidak ada use case edit/delete audit melalui UI.
+Filter mendukung entity, action, outcome, rentang waktu, dan pencarian teks lokal pada field aman. Pagination stabil berdasarkan occurredAt lalu id/eventId. Tidak ada use case edit/delete audit melalui UI.
+
+Semua mutasi administratif penting harus menghasilkan event yang dapat ditelusuri: product/tenant create-update-status, device authorize-suspend-revoke-transfer, plan/entitlement create-update-deactivate, subscription activate-renew-plan-change-expire-grace-suspend-cancel, payment verify-reject-allocation, credit grant-adjust-reversal, license issue-suspend-revoke, key lifecycle, bootstrap, PIN/recovery, backup/restore. Untuk perubahan status/konfigurasi, metadata aman menyimpan nilai before/after atau snapshot ringkas yang diperlukan untuk audit.
 
 ### 3.10 Backup & Recovery
 
