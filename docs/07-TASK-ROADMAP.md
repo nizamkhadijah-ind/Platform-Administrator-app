@@ -7,7 +7,7 @@
 
 ## 1. Aturan Eksekusi
 
-- Kerjakan berurutan dari T00 sampai T14; jangan melompati prasyarat.
+- Kerjakan berurutan dari T00 sampai T15; jangan melompati prasyarat.
 - Setiap task memiliki satu prompt AI Studio tersendiri.
 - Jangan mengerjakan task berikutnya sebelum task aktif berstatus [LULUS] dan checkpoint GitHub dibuat.
 - Jika kontrak kriptografi POS atau backup belum final, implementasikan interface/validasi non-produksi saja; jangan membuat format tebakan.
@@ -112,6 +112,7 @@
 **Acceptance Criteria:**
 - Create, list, detail, update metadata, activate/deactivate tersedia.
 - product_id unik dan immutable setelah histori terkait ada.
+- Perubahan metadata/status mencatat alasan bila relevan dan audit before/after.
 - Seed POS_PARFUM dan LAUNDRY_MANAGEMENT benar.
 - Laundry terlihat DISABLED_PENDING_CONTRACT dan tidak dapat dipakai QR.
 - Status integrasi dibedakan dari status aktif produk.
@@ -126,6 +127,7 @@
 - `data/repository/TenantRepositoryImpl.kt`
 **Acceptance Criteria:**
 - Create/list/detail/update status tenant tersedia.
+- Perubahan status/identitas tenant dicatat pada audit dengan before/after yang aman.
 - Tenant selalu terkait satu product_id.
 - tenant_id dibuat aplikasi dan unik.
 - customer_model divalidasi untuk produk.
@@ -159,7 +161,7 @@
 - `feature/subscriptions/*`
 - DAO/repository plans, plan_entitlements, subscriptions
 **Acceptance Criteria:**
-- CRUD paket dan entitlement sesuai schema; paket yang sudah dipakai hanya dinonaktifkan, bukan dihapus.
+- CRUD paket dan entitlement sesuai schema; perubahan harga/durasi/grace/max_devices/entitlement dicatat before/after di audit; paket yang sudah dipakai hanya dinonaktifkan, bukan dihapus.
 - Subscription hanya untuk tenant model subscription.
 - Laundry pelanggan umum memakai subscription SaaS; Laundry mitra parfum ditolak untuk aktivasi subscription.
 - Lifecycle PENDING/TRIAL/ACTIVE/GRACE/EXPIRED/SUSPENDED/CANCELLED berjalan sesuai kebijakan produk.
@@ -181,7 +183,7 @@
 - Payment belum verified tidak dapat dialokasikan untuk aktivasi berbayar.
 - Alokasi tidak melebihi pembayaran VERIFIED.
 - Payment dan issuance tetap entitas terpisah.
-- Verify/reject + audit atomik dan idempotent.
+- Verify/reject + audit atomik dan idempotent; alokasi pembayaran diverifikasi terhadap amount VERIFIED dan setiap alokasi memiliki audit reference/event.
 **Tes:** TC-09.
 
 ### T10 — Credit Lots and Ledger for Partner Model
@@ -197,6 +199,7 @@
 - Konsumsi ledger menggunakan FEFO, idempotency, saldo tidak negatif.
 - STANDARD_SUBSCRIPTION tidak memiliki kontrol atau konsumsi kredit.
 - Rekonsiliasi bukti konsumsi Laundry tetap disabled/TERHALANG sampai kontrak bukti bertanda tangan diverifikasi.
+- Grant/adjust/reversal/expire memiliki reason, audit, dan idempotency sesuai sumber transaksi.
 - Tidak mengelola poin loyalitas.
 **Tes:** TC-10.
 
@@ -239,7 +242,7 @@
 **Tes:** TC-12.
 
 ### T13 — License Management, Audit UI, and Dashboard
-**Prasyarat:** T03, T08, T11, dan T12 lulus.
+**Prasyarat:** T03, T08, dan T11 lulus untuk core/interface yang tersedia. T13 tidak menunggu QR UI produksi (T12) karena Audit UI, Dashboard, dan License Management dapat dibangun dari data lokal; integrasi QR tetap mengikuti gate kontrak tersendiri.
 **Target file:**
 - `feature/licenses/*`
 - `feature/audit/*`
