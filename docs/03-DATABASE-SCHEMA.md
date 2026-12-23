@@ -56,6 +56,7 @@ Tenant selalu milik satu produk.
 | id | TEXT | PK UUID |
 | tenant_id | TEXT | NOT NULL UNIQUE |
 | product_id | TEXT | NOT NULL FK products.product_id |
+| customer_model | TEXT | NOT NULL: STANDARD_SUBSCRIPTION / PERFUME_PARTNER_CREDIT / NOT_APPLICABLE |
 | display_name | TEXT | NOT NULL |
 | owner_name | TEXT | nullable |
 | contact_phone | TEXT | nullable |
@@ -419,7 +420,7 @@ SQLite tidak dapat mengekspresikan seluruh aturan lintas tabel secara deklaratif
 - devices.product_id harus sama dengan tenants.product_id.
 - plans.product_id harus sama dengan subscriptions.product_id dan tenants.product_id.
 - license_records harus mengikat product, tenant, device, dan subscription/plan yang cocok.
-- Credit lot hanya boleh dibuat untuk tenant dengan model pelanggan mitra yang diaktifkan pada konfigurasi produk/tenant.
+- Credit lot hanya boleh dibuat untuk tenant dengan customer_model=PERFUME_PARTNER_CREDIT. Subscription Laundry hanya berlaku untuk customer_model=STANDARD_SUBSCRIPTION.
 - Pelanggan umum Laundry tidak boleh mendapat credit consumption.
 - Total payment_allocations tidak melebihi amount pembayaran VERIFIED.
 - Saldo credit lot tidak boleh negatif.
@@ -474,7 +475,7 @@ Jika signing gagal, rollback transaksi issuance. Jika audit gagal untuk mutasi k
 
 - Final contract QR POS/Laundry dan struktur payload issuance.
 - Apakah aplikasi Laundry akan mengirim bukti konsumsi kredit bertanda tangan; format dan mekanisme rekonsiliasi belum tersedia.
-- Konfigurasi eksplisit tipe tenant Laundry (GENERAL_SUBSCRIPTION / PERFUME_PARTNER_CREDIT) dan kontrak penetapannya.
+- Mekanisme aktivasi/otorisasi model pelanggan pada aplikasi Laundry dan kontrak integrasinya; nilai model bisnisnya sudah ditetapkan.
 - Format final key certificate dan algoritma signature.
 - Format backup envelope, KDF dan parameter final.
 - Apakah metadata bukti pembayaran disimpan sebagai file privat atau referensi eksternal.
