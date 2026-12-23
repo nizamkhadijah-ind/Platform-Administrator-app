@@ -24,12 +24,14 @@
 - `gradle/libs.versions.toml` (jika project memakai version catalog)
 - `app/build.gradle.kts`
 - `app/src/main/AndroidManifest.xml`
-- `app/src/main/java/<admin_namespace>/app/MainActivity.kt`
+- `app/src/main/java/com/sumberbarokah/adminapp/app/MainActivity.kt`
 **Acceptance Criteria:**
 - Project Kotlin Android dapat sync dan build.
 - Compose Material 3 aktif.
 - Hilt dan konfigurasi dasar siap.
 - Unit test dan instrumented/UI test runner serta dependency minimum tersedia; satu smoke test dapat dijalankan.
+- `applicationId` dan `namespace` keduanya persis `com.sumberbarokah.adminapp`.
+- Source package path menggunakan `com/sumberbarokah/adminapp/`.
 - Tidak memakai applicationId/namespace POS atau Laundry.
 - Tidak ada secret dalam konfigurasi.
 **Tes:** TC-00.
