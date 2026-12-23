@@ -159,7 +159,7 @@ Adapter Laundry menampilkan peringatan "Integrasi QR belum tersedia" dan tidak m
 
 Form tenant:
 - Produk (wajib)
-- Model pelanggan (ditentukan produk; Laundry: umum/subscription atau mitra/kredit)
+- Model pelanggan (Laundry: STANDARD_SUBSCRIPTION untuk pelanggan umum atau PERFUME_PARTNER_CREDIT untuk mitra parfum)
 - Nama usaha, nama pemilik, kontak, email opsional, catatan
 - tenant_id dibuat otomatis dan tidak dapat diedit
 
@@ -201,7 +201,7 @@ Subscription:
 - Aksi: aktivasi demo, aktivasi berbayar, perpanjangan, suspend/cancel.
 - Tampilkan tanggal hasil perhitungan sebelum konfirmasi.
 
-Untuk Laundry umum gunakan subscription SaaS. Untuk Laundry mitra parfum jangan tampilkan kontrol subscription yang menyiratkan kredit order.
+Untuk Laundry STANDARD_SUBSCRIPTION gunakan subscription SaaS. Untuk PERFUME_PARTNER_CREDIT jangan tampilkan kontrol subscription yang menyiratkan kredit order.
 
 ### 4.7 Payments
 
