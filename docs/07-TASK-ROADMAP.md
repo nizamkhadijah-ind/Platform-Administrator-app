@@ -292,3 +292,27 @@ Task dapat membangun fondasi/interface, tetapi tidak boleh mengaktifkan fungsi p
 - Kebijakan produk Laundry untuk demo/grace/expiry dan batas perangkat.
 
 Jika prasyarat tersebut belum tersedia, tandai bagian terkait [TERHALANG], jangan mengganti dengan asumsi atau fake key.
+
+
+## 5. Pemetaan Task ke Tabel Kanonis
+
+Pemetaan ini mengikat target implementasi ke nama tabel/kolom di `03-DATABASE-SCHEMA.md`; DAO/entity tidak boleh membuat variasi nama.
+
+| Task | Tabel yang menjadi tanggung jawab utama |
+|---|---|
+| T01 | `products`, `tenants`, `devices`, `device_binding_history`, `plans`, `plan_entitlements`, `subscriptions`, `payments`, `payment_allocations`, `license_records`, `issuance_requests`, `signing_keys`, `credit_lots`, `credit_ledger`, `audit_events`, `backup_records`, `admin_security_state` |
+| T03 | `audit_events` |
+| T04 | `admin_security_state`, `signing_keys` |
+| T05 | `products` |
+| T06 | `tenants` |
+| T07 | `devices`, `device_binding_history` |
+| T08 | `plans`, `plan_entitlements`, `subscriptions` |
+| T09 | `payments`, `payment_allocations` |
+| T10 | `credit_lots`, `credit_ledger` |
+| T11 | `license_records`, `issuance_requests`, `signing_keys`, `audit_events` |
+| T12 | Membaca `products`, `tenants`, `devices`, `issuance_requests`; tidak membuat tabel baru |
+| T13 | Membaca `license_records`, `audit_events` dan query ringkasan tabel terkait |
+| T14 | `backup_records`, `admin_security_state` serta seluruh tabel yang diekspor/dipulihkan |
+| T15 | Tidak menambah tabel; verifikasi seluruh schema dan migrasi |
+
+Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. API camelCase dipetakan sesuai bagian 11 pada `05-API-CONTRACT.md`. Tidak ada tabel/kolom implisit baru yang boleh dibuat oleh implementasi.
