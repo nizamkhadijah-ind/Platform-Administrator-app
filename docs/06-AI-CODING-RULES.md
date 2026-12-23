@@ -30,7 +30,7 @@
 - Security: Android Keystore.
 - Background: WorkManager hanya bila task membutuhkan.
 - Struktur paket mengikuti `docs/02-ARCHITECTURE.md`.
-- applicationId dan namespace Admin App belum diputuskan. Jangan menyalin milik POS atau Laundry dan jangan menetapkan sendiri tanpa keputusan pemilik.
+- applicationId dan namespace Admin App wajib `com.sumberbarokah.adminapp` untuk keduanya. Jangan mengganti, menambahkan suffix, atau menyalin identitas POS/Laundry.
 
 ## 3. Aturan Database
 
