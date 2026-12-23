@@ -269,7 +269,7 @@ Validasi:
 ### 3.9 Audit
 
 **QueryAuditEvents**
-Request: filter entityType?, entityId?, action?, outcome?, from?, to?, page, pageSize.
+Request: filter entityType?, entityId?, action?, outcome?, from?, to?, queryText? (hanya field aman: action/entityType/entityId/reason), page, pageSize.
 Response: daftar event read-only dengan eventId, actorType/actorId, action, entityType/entityId, outcome, reason, occurredAt, dan metadata aman yang disanitasi. Detail event dapat menampilkan ringkasan perubahan before/after bila metadata memuatnya; jangan menampilkan secret.
 
 Filter mendukung entity, action, outcome, rentang waktu, dan pencarian teks lokal pada field aman. Pagination stabil berdasarkan occurredAt lalu id/eventId. Tidak ada use case edit/delete audit melalui UI.
