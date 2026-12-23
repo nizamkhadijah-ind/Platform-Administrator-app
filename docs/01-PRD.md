@@ -74,6 +74,7 @@ Identitas Android yang diketahui:
 | Produk | applicationId | namespace |
 |---|---|---|
 | POS Parfum | com.sumberbarokah.parfummatrix | com.sumberbarokah.posparfumrefill |
+| Platform Administrator App | com.sumberbarokah.adminapp | com.sumberbarokah.adminapp |
 | Laundry | com.sumberbarokah.zamira | com.nizamkhadijah.laundrymanagement |
 
 Aturan:
