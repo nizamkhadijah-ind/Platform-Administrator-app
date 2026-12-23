@@ -98,7 +98,8 @@ Histori binding dan perpindahan perangkat.
 | Kolom | Tipe | Aturan |
 |---|---|---|
 | id | TEXT | PK UUID |
-| device_id_ref | TEXT | NOT NULL FK devices.id |
+| device_id_ref | TEXT | NOT NULL FK devices.id; perangkat asal/objek histori |
+| related_device_id_ref | TEXT | nullable FK devices.id; perangkat pengganti/tujuan pada transfer |
 | action | TEXT | REGISTERED / AUTHORIZED / SUSPENDED / REVOKED / TRANSFERRED |
 | previous_status | TEXT | nullable |
 | new_status | TEXT | NOT NULL |
@@ -106,7 +107,7 @@ Histori binding dan perpindahan perangkat.
 | occurred_at | INTEGER | NOT NULL |
 | audit_id | TEXT | nullable FK audit_events.id |
 
-Tidak dihapus selama histori perangkat masih disimpan.
+Tidak dihapus selama histori perangkat masih disimpan. Transfer dicatat pada perangkat asal dengan related_device_id_ref menuju perangkat pengganti; perangkat asal dicabut dan perangkat tujuan didaftarkan/diotorisasi dalam satu transaksi. Simpan event REGISTERED/AUTHORIZED untuk perangkat tujuan. Validasi batas perangkat aktif sebelum commit.
 
 ### 2.5 plans
 
@@ -395,6 +396,7 @@ PIN plaintext tidak pernah disimpan. Gunakan verifier yang sesuai dan throttling
 - tenants 1—N payments.
 - payments 1—N payment_allocations.
 - devices 1—N license_records.
+- device_binding_history.device_id_ref menunjuk perangkat asal/objek histori; related_device_id_ref menghubungkan perangkat pengganti pada transfer.
 - subscriptions 1—N license_records.
 - issuance_requests 0..1—1 license_records.
 - tenants 1—N credit_lots.
@@ -465,7 +467,7 @@ SQLite tidak dapat mengekspresikan seluruh aturan lintas tabel secara deklaratif
 Mutasi penting wajib berada dalam satu transaksi:
 - Verifikasi pembayaran + payment allocation + audit.
 - Aktivasi/perpanjangan subscription + license issuance + sequence + audit.
-- Otorisasi/revoke device + binding history + audit.
+- Otorisasi/revoke/transfer device + binding history kedua perangkat + audit.
 - Grant/consume/reversal credit + saldo hasil ledger + audit.
 - Recovery state transition + audit.
 
