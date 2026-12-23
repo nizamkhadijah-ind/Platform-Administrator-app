@@ -29,6 +29,7 @@
 - Project Kotlin Android dapat sync dan build.
 - Compose Material 3 aktif.
 - Hilt dan konfigurasi dasar siap.
+- Unit test dan instrumented/UI test runner serta dependency minimum tersedia; satu smoke test dapat dijalankan.
 - Tidak memakai applicationId/namespace POS atau Laundry.
 - Tidak ada secret dalam konfigurasi.
 **Tes:** TC-00.
@@ -79,21 +80,25 @@
 - Secret dan data sensitif tidak masuk metadata/log.
 **Tes:** TC-03.
 
-### T04 — Administrator Lock and Key Abstraction
-**Prasyarat:** T03 lulus; kebijakan PIN dan platform identity tersedia.
+### T04 — Administrator Bootstrap, App Lock, and Key Security
+**Prasyarat:** T03 lulus; kebijakan PIN dan identitas platform tersedia. Root authorization tetap interface-only sampai protokol resminya disetujui.
 **Target file:**
 - `core/security/SigningService.kt`
 - `core/security/AndroidKeystoreSigningService.kt`
 - `core/security/AdministratorAuthManager.kt`
 - `domain/usecase/security/*`
+- `feature/security/*`
 - `data/local/dao/AdminSecurityStateDao.kt`
+- `data/local/dao/SigningKeyDao.kt`
 **Acceptance Criteria:**
-- PIN verifier salted disimpan sesuai schema; PIN plaintext tidak disimpan.
-- Throttling/lockout diterapkan.
-- Biometrik opsional dan bukan mekanisme recovery.
-- SigningService tidak mengekspos private key bytes.
-- Key metadata dapat disimpan di signing_keys; private key tidak masuk Room/backup.
-- Root authorization dan algoritma/canonicalization tetap interface/pending sampai kontrak resmi tersedia.
+- First-run mendeteksi setup belum selesai dan menjalankan bootstrap administrator satu kali.
+- Setup PIN memiliki konfirmasi; PIN verifier salted disimpan sesuai schema, bukan PIN plaintext.
+- App Lock tampil pada pembukaan ulang; PIN salah memicu throttling/lockout.
+- Ubah PIN memerlukan autentikasi ulang; lupa PIN tidak memiliki bypass lokal dan hanya diarahkan ke recovery resmi.
+- Biometrik opsional dan tidak menggantikan Root-authorized recovery.
+- SigningService tidak mengekspos private key bytes; generate key, aktivasi, ekspor public key/fingerprint, retire/revoke metadata tersedia sesuai kontrak yang disetujui.
+- Key metadata disimpan di signing_keys; private key tidak masuk Room/backup.
+- Root authorization dan algoritma/canonicalization tetap interface/pending sampai kontrak resmi tersedia; jangan membuat recovery produksi palsu.
 - Tidak ada debug/fake signing key pada release.
 **Tes:** TC-04.
 
@@ -128,7 +133,7 @@
 - Tenant lintas produk tidak otomatis digabung.
 **Tes:** TC-06.
 
-### T07 — Device Registry and Binding History
+### T07 — Device Registry, Transfer, and Binding History
 **Prasyarat:** T06 lulus.
 **Target file:**
 - `domain/usecase/device/*`
@@ -136,10 +141,12 @@
 - `data/local/dao/DeviceDao.kt`
 - `data/local/dao/DeviceBindingHistoryDao.kt`
 **Acceptance Criteria:**
-- Register/resolve device, list, detail, authorize, suspend, revoke, transfer sesuai aturan.
-- Constraint UNIQUE(product_id, tenant_id, device_id) berlaku.
-- Device selalu cocok dengan product/tenant.
-- Revoke/suspend membutuhkan alasan, autentikasi ulang, history, dan audit.
+- Register/resolve, list, detail, authorize, suspend, revoke, dan transfer perangkat tersedia.
+- Transfer memeriksa status source, identitas target, tenant/product binding, serta max_devices/entitlement.
+- Transfer atomik: source dicabut, target didaftarkan/diotorisasi, history kedua sisi dan audit dibuat; kegagalan membatalkan seluruh perubahan.
+- Binding history menyimpan related_device_id_ref untuk menghubungkan perangkat pengganti.
+- Tidak ada dua perangkat aktif akibat transfer parsial; source lama ditolak pada request berikutnya.
+- Revoke/suspend/transfer memerlukan alasan, autentikasi ulang, history, dan audit.
 - Restore database tidak otomatis mengotorisasi device baru.
 **Tes:** TC-07.
 
@@ -152,13 +159,14 @@
 - `feature/subscriptions/*`
 - DAO/repository plans, plan_entitlements, subscriptions
 **Acceptance Criteria:**
-- CRUD paket dan entitlement sesuai schema.
+- CRUD paket dan entitlement sesuai schema; paket yang sudah dipakai hanya dinonaktifkan, bukan dihapus.
 - Subscription hanya untuk tenant model subscription.
-- Laundry pelanggan umum memakai subscription SaaS.
-- Laundry mitra parfum ditolak untuk aktivasi subscription.
-- Demo/grace/durasi dikonfigurasi per produk, tidak hardcode nilai POS.
-- Perpanjangan memakai valid_until absolut dan idempotent.
-- Perubahan paket tidak mengubah snapshot lisensi historis.
+- Laundry pelanggan umum memakai subscription SaaS; Laundry mitra parfum ditolak untuk aktivasi subscription.
+- Lifecycle PENDING/TRIAL/ACTIVE/GRACE/EXPIRED/SUSPENDED/CANCELLED berjalan sesuai kebijakan produk.
+- Demo/grace/durasi dikonfigurasi per produk; tidak hardcode nilai POS.
+- Perpanjangan sebelum expiry menambah dari valid_until; setelah expiry mulai dari waktu aktivasi baru; command idempotent.
+- Plan change menampilkan dampak/tanggal sebelum commit, mencatat histori before/after melalui audit, dan tidak mengubah snapshot lisensi historis.
+- Evaluasi expiry/grace idempotent; status tidak bergantung pada dashboard semata.
 **Tes:** TC-08.
 
 ### T09 — Manual Payment and Allocation
@@ -203,10 +211,13 @@
 - `data/local/dao/LicenseRecordDao.kt`
 - `data/local/dao/IssuanceRequestDao.kt`
 **Acceptance Criteria:**
-- License binding mengikat product, tenant, device, plan/entitlement, expiry, sequence, key_id.
-- Sequence monotonik dan issuance idempotent.
+- License binding mengikat product, tenant, device, plan/entitlement snapshot, expiry, sequence, key_id, contract/schema version.
+- Eligibility dicek ulang dalam transaksi: tenant/product/device aktif, subscription/demo/grace sesuai kebijakan, payment VERIFIED bila berbayar, adapter enabled, batas perangkat, dan key signing aktif.
+- Sequence monotonik per binding dan request idempotent; retry mengembalikan hasil yang sama.
 - Operasi issuance, request/idempotency, license record, audit atomik.
-- Signing failure rollback dan tidak menghasilkan QR sukses.
+- Plan/entitlement change hanya memengaruhi issuance baru; snapshot lama immutable.
+- Signing failure atau audit/commit failure rollback dan tidak menghasilkan QR sukses.
+- Suspend/revoke lisensi memiliki alasan, autentikasi ulang, audit, dan status history yang dapat ditelusuri.
 - POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature yang terverifikasi.
 - Laundry adapter tetap disabled; tidak ada issuance Laundry.
 **Tes:** TC-11.
@@ -227,17 +238,22 @@
 - Kamera tidak tersedia/izin ditolak memiliki fallback error yang jelas.
 **Tes:** TC-12.
 
-### T13 — License Management and Dashboard
-**Prasyarat:** T11 dan T12 lulus.
+### T13 — License Management, Audit UI, and Dashboard
+**Prasyarat:** T03, T08, T11, dan T12 lulus.
 **Target file:**
 - `feature/licenses/*`
+- `feature/audit/*`
 - `feature/dashboard/*`
-- DAO/repository license dan dashboard query
+- `domain/usecase/audit/QueryAuditEvents.kt` (gunakan kontrak T03; jangan membuat service audit kedua)
+- DAO/repository license, audit query, dan dashboard query
 **Acceptance Criteria:**
-- Daftar/detail histori license menampilkan status, sequence, expiry, key_id dan binding.
-- Suspend/revoke sesuai kebijakan, alasan, autentikasi ulang, audit.
+- Daftar/detail histori license menampilkan status, sequence, expiry, key_id, binding, dan entitlement snapshot.
+- Suspend/revoke sesuai kebijakan, alasan, autentikasi ulang, audit; perubahan status dan issuance lama tetap dapat ditelusuri.
+- Halaman Audit menyediakan pencarian teks lokal, filter entity/action/outcome/rentang waktu, pagination, detail event, serta tampilan before/after dari metadata aman.
+- Audit UI read-only: tidak ada edit/delete; secret dan data sensitif tidak ditampilkan.
 - Dashboard menghitung data dari database lokal dan tidak mengarang status sinkronisasi.
 - Histori issuance tidak dapat diedit/dihapus dari UI.
+- Empty/loading/error state Audit dan License ditangani.
 **Tes:** TC-13.
 
 ### T14 — Backup, Restore, and Administrator Recovery
@@ -311,7 +327,7 @@ Pemetaan ini mengikat target implementasi ke nama tabel/kolom di `03-DATABASE-SC
 | T10 | `credit_lots`, `credit_ledger` |
 | T11 | `license_records`, `issuance_requests`, `signing_keys`, `audit_events` |
 | T12 | Membaca `products`, `tenants`, `devices`, `issuance_requests`; tidak membuat tabel baru |
-| T13 | Membaca `license_records`, `audit_events` dan query ringkasan tabel terkait |
+| T13 | Membaca `license_records`, `audit_events` dan query ringkasan tabel terkait; UI audit memakai `QueryAuditEvents` dari T03 |
 | T14 | `backup_records`, `admin_security_state` serta seluruh tabel yang diekspor/dipulihkan |
 | T15 | Tidak menambah tabel; verifikasi seluruh schema dan migrasi |
 
