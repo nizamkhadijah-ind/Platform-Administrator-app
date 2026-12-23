@@ -362,3 +362,37 @@ Error internal boleh memiliki detail diagnostik terpisah, tetapi tidak boleh mem
 - QR Laundry tetap dinonaktifkan sampai kontrak diverifikasi.
 - Model pelanggan umum Laundry dan mitra parfum tidak tercampur.
 - Error, idempotency, transaksi, waktu, signing, dan backup memiliki aturan.
+
+
+## 11. Pemetaan Use Case ke Tabel Database
+
+Nama tabel dan kolom pada `03-DATABASE-SCHEMA.md` adalah nama fisik kanonis (snake_case). Nama field request/response pada kontrak use case menggunakan camelCase; pemetaan dilakukan secara langsung tanpa mengganti arti atau tipe data. ID internal `id` tetap berbeda dari ID bisnis.
+
+| Use case / domain | Tabel kanonis |
+|---|---|
+| Product Registry | `products` |
+| Tenant Registry | `tenants` |
+| Device Registry | `devices`, `device_binding_history` |
+| Plans & Entitlements | `plans`, `plan_entitlements` |
+| Subscription lifecycle | `subscriptions` |
+| Manual payment & allocation | `payments`, `payment_allocations` |
+| QR request, idempotency, issuance | `issuance_requests`, `license_records` |
+| Signing key metadata | `signing_keys`, `admin_security_state` |
+| Credit partner | `credit_lots`, `credit_ledger` |
+| Audit | `audit_events` |
+| Backup & recovery | `backup_records`, `admin_security_state` |
+
+Pemetaan field penting:
+- `productId` → `products.product_id`, `tenants.product_id`, `devices.product_id`, dan kolom `product_id` terkait.
+- `tenantId` → `tenants.tenant_id` dan kolom `tenant_id` terkait.
+- `deviceId` → `devices.device_id`; referensi relasional ke `devices.id` memakai `device_id_ref`.
+- `planId` → `plans.plan_id`; relasi internal ke `plans.id` memakai `plan_id_ref`.
+- `subscriptionId` → `subscriptions.subscription_id`; relasi internal ke `subscriptions.id` memakai `subscription_id_ref`.
+- `paymentId` → `payments.payment_id`; relasi internal ke `payments.id` memakai `payment_id_ref`.
+- `licenseId` → `license_records.license_id`.
+- `requestId` → `issuance_requests.request_id`.
+- `keyId` → `signing_keys.key_id` dan `license_records.key_id`.
+- `receivedAt` / `expiresAt` → `credit_lots.received_at` / `credit_lots.expires_at`.
+- `eventId` → `audit_events.event_id`.
+
+Field kontrak yang merupakan nilai hasil/perintah sementara (misalnya `responseDigest`, `validatedBackupToken`, `reauthenticationProof`) tidak otomatis menjadi kolom. Simpan hanya snapshot/metadata yang memang didefinisikan schema. Setiap perubahan pemetaan wajib memperbarui schema dan kontrak dalam commit dokumentasi yang sama.
