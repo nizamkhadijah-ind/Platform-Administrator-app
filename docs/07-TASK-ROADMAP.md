@@ -1,0 +1,294 @@
+# 07 — TASK ROADMAP
+# PLATFORM ADMINISTRATOR APP
+
+**Status:** Baseline rencana implementasi — Fase 4  
+**Urutan:** Bottom-up, satu task aktif pada satu waktu  
+**Aturan:** Setiap task wajib memenuhi prasyarat, target file, dan acceptance criteria. File path adalah target logis; sesuaikan nama package Admin App setelah identitas Android ditetapkan, tanpa mengubah nama domain/tabel.
+
+## 1. Aturan Eksekusi
+
+- Kerjakan berurutan dari T00 sampai T14; jangan melompati prasyarat.
+- Setiap task memiliki satu prompt AI Studio tersendiri.
+- Jangan mengerjakan task berikutnya sebelum task aktif berstatus [LULUS] dan checkpoint GitHub dibuat.
+- Jika kontrak kriptografi POS atau backup belum final, implementasikan interface/validasi non-produksi saja; jangan membuat format tebakan.
+- Laundry terdaftar sejak awal tetapi adapter dan rekonsiliasi kredit tetap nonaktif sampai kontrak Laundry diverifikasi.
+- Semua test mengacu ke ID pada `docs/08-TEST-CHECKLIST.md`.
+
+## 2. Roadmap
+
+### T00 — Android Project Foundation
+**Prasyarat:** Dokumen 01–06 tersedia; identitas applicationId/namespace Admin App telah diputuskan sebelum konfigurasi final.
+**Target file:**
+- `settings.gradle.kts`
+- `build.gradle.kts`
+- `gradle/libs.versions.toml` (jika project memakai version catalog)
+- `app/build.gradle.kts`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/<admin_namespace>/app/MainActivity.kt`
+**Acceptance Criteria:**
+- Project Kotlin Android dapat sync dan build.
+- Compose Material 3 aktif.
+- Hilt dan konfigurasi dasar siap.
+- Tidak memakai applicationId/namespace POS atau Laundry.
+- Tidak ada secret dalam konfigurasi.
+**Tes:** TC-00.
+
+### T01 — Room Database and Migration Foundation
+**Prasyarat:** T00 lulus.
+**Target file:**
+- `core/database/AppDatabase.kt`
+- `core/database/DatabaseModule.kt`
+- `data/local/entity/*`
+- `data/local/dao/*`
+- `core/database/migration/*`
+**Acceptance Criteria:**
+- Seluruh 17 tabel schema dibuat dengan nama dan kolom sesuai `03-DATABASE-SCHEMA.md`.
+- Foreign key, unique constraint, dan index minimum terpasang.
+- Type converter enum/timestamp aman.
+- Database version dan migration eksplisit disiapkan; destructive migration tidak digunakan.
+- Seed awal POS_PARFUM dan LAUNDRY_MANAGEMENT sesuai status adapter.
+**Tes:** TC-01.
+
+### T02 — Domain Models, Validation, and Repository Contracts
+**Prasyarat:** T01 lulus.
+**Target file:**
+- `domain/model/*`
+- `domain/repository/*`
+- `domain/usecase/common/*`
+- `data/repository/*`
+- `data/local/mapper/*`
+**Acceptance Criteria:**
+- Domain model dan repository contract mewakili schema tanpa mencampur entity Room ke UI.
+- Validasi product/tenant/device dan model pelanggan terpusat di domain.
+- Aturan subscription vs credit mitra dan FEFO diuji unit.
+- Tidak ada konsumsi kredit untuk STANDARD_SUBSCRIPTION.
+- Tidak ada repository/network backend yang tidak diperlukan.
+**Tes:** TC-02.
+
+### T03 — Audit Ledger and Transaction Infrastructure
+**Prasyarat:** T02 lulus.
+**Target file:**
+- `domain/service/AuditService.kt`
+- `domain/usecase/audit/*`
+- `data/local/dao/AuditEventDao.kt`
+- `data/repository/AuditRepositoryImpl.kt`
+**Acceptance Criteria:**
+- Audit event mencatat actor, action, entity, outcome, reason, metadata aman, waktu, digest.
+- Mutasi kritis dapat menulis audit dalam transaksi yang sama.
+- UI/domain normal tidak menyediakan edit/delete audit.
+- Secret dan data sensitif tidak masuk metadata/log.
+**Tes:** TC-03.
+
+### T04 — Administrator Lock and Key Abstraction
+**Prasyarat:** T03 lulus; kebijakan PIN dan platform identity tersedia.
+**Target file:**
+- `core/security/SigningService.kt`
+- `core/security/AndroidKeystoreSigningService.kt`
+- `core/security/AdministratorAuthManager.kt`
+- `domain/usecase/security/*`
+- `data/local/dao/AdminSecurityStateDao.kt`
+**Acceptance Criteria:**
+- PIN verifier salted disimpan sesuai schema; PIN plaintext tidak disimpan.
+- Throttling/lockout diterapkan.
+- Biometrik opsional dan bukan mekanisme recovery.
+- SigningService tidak mengekspos private key bytes.
+- Key metadata dapat disimpan di signing_keys; private key tidak masuk Room/backup.
+- Root authorization dan algoritma/canonicalization tetap interface/pending sampai kontrak resmi tersedia.
+- Tidak ada debug/fake signing key pada release.
+**Tes:** TC-04.
+
+### T05 — Product Registry
+**Prasyarat:** T04 lulus.
+**Target file:**
+- `domain/usecase/product/*`
+- `feature/products/*`
+- `data/local/dao/ProductDao.kt`
+- `data/repository/ProductRepositoryImpl.kt`
+**Acceptance Criteria:**
+- Create, list, detail, update metadata, activate/deactivate tersedia.
+- product_id unik dan immutable setelah histori terkait ada.
+- Seed POS_PARFUM dan LAUNDRY_MANAGEMENT benar.
+- Laundry terlihat DISABLED_PENDING_CONTRACT dan tidak dapat dipakai QR.
+- Status integrasi dibedakan dari status aktif produk.
+**Tes:** TC-05.
+
+### T06 — Tenant Registry
+**Prasyarat:** T05 lulus.
+**Target file:**
+- `domain/usecase/tenant/*`
+- `feature/tenants/*`
+- `data/local/dao/TenantDao.kt`
+- `data/repository/TenantRepositoryImpl.kt`
+**Acceptance Criteria:**
+- Create/list/detail/update status tenant tersedia.
+- Tenant selalu terkait satu product_id.
+- tenant_id dibuat aplikasi dan unik.
+- customer_model divalidasi untuk produk.
+- Laundry STANDARD_SUBSCRIPTION dan PERFUME_PARTNER_CREDIT tampil dengan alur hak yang berbeda.
+- Tenant lintas produk tidak otomatis digabung.
+**Tes:** TC-06.
+
+### T07 — Device Registry and Binding History
+**Prasyarat:** T06 lulus.
+**Target file:**
+- `domain/usecase/device/*`
+- `feature/devices/*`
+- `data/local/dao/DeviceDao.kt`
+- `data/local/dao/DeviceBindingHistoryDao.kt`
+**Acceptance Criteria:**
+- Register/resolve device, list, detail, authorize, suspend, revoke, transfer sesuai aturan.
+- Constraint UNIQUE(product_id, tenant_id, device_id) berlaku.
+- Device selalu cocok dengan product/tenant.
+- Revoke/suspend membutuhkan alasan, autentikasi ulang, history, dan audit.
+- Restore database tidak otomatis mengotorisasi device baru.
+**Tes:** TC-07.
+
+### T08 — Plans, Entitlements, and Subscription Lifecycle
+**Prasyarat:** T06 lulus; T03 audit tersedia.
+**Target file:**
+- `domain/usecase/plan/*`
+- `domain/usecase/subscription/*`
+- `feature/plans/*`
+- `feature/subscriptions/*`
+- DAO/repository plans, plan_entitlements, subscriptions
+**Acceptance Criteria:**
+- CRUD paket dan entitlement sesuai schema.
+- Subscription hanya untuk tenant model subscription.
+- Laundry pelanggan umum memakai subscription SaaS.
+- Laundry mitra parfum ditolak untuk aktivasi subscription.
+- Demo/grace/durasi dikonfigurasi per produk, tidak hardcode nilai POS.
+- Perpanjangan memakai valid_until absolut dan idempotent.
+- Perubahan paket tidak mengubah snapshot lisensi historis.
+**Tes:** TC-08.
+
+### T09 — Manual Payment and Allocation
+**Prasyarat:** T08 lulus; T03 audit tersedia.
+**Target file:**
+- `domain/usecase/payment/*`
+- `feature/payments/*`
+- `data/local/dao/PaymentDao.kt`
+- `data/local/dao/PaymentAllocationDao.kt`
+**Acceptance Criteria:**
+- Catat pembayaran, lampirkan bukti privat, verify/reject dengan autentikasi ulang.
+- Payment belum verified tidak dapat dialokasikan untuk aktivasi berbayar.
+- Alokasi tidak melebihi pembayaran VERIFIED.
+- Payment dan issuance tetap entitas terpisah.
+- Verify/reject + audit atomik dan idempotent.
+**Tes:** TC-09.
+
+### T10 — Credit Lots and Ledger for Partner Model
+**Prasyarat:** T06 dan T09 lulus; kebijakan credit lot tercatat.
+**Target file:**
+- `domain/usecase/credit/*`
+- `feature/credits/*`
+- `data/local/dao/CreditLotDao.kt`
+- `data/local/dao/CreditLedgerDao.kt`
+**Acceptance Criteria:**
+- Grant lot hanya untuk PERFUME_PARTNER_CREDIT.
+- Laundry mitra: expiry 12 bulan kalender dari received_at.
+- Konsumsi ledger menggunakan FEFO, idempotency, saldo tidak negatif.
+- STANDARD_SUBSCRIPTION tidak memiliki kontrol atau konsumsi kredit.
+- Rekonsiliasi bukti konsumsi Laundry tetap disabled/TERHALANG sampai kontrak bukti bertanda tangan diverifikasi.
+- Tidak mengelola poin loyalitas.
+**Tes:** TC-10.
+
+### T11 — Shared License Core and POS Adapter Boundary
+**Prasyarat:** T04, T05, T06, T07, T08, T09 lulus; kontrak aktual POS dan keputusan algoritma/canonicalization telah diverifikasi sebelum signing produksi.
+**Target file:**
+- `domain/service/LicenseCore.kt`
+- `domain/usecase/license/*`
+- `core/qr/adapter/ProductAdapter.kt`
+- `core/qr/adapter/PosParfumAdapter.kt`
+- `core/qr/adapter/LaundryAdapter.kt` (disabled stub only)
+- `data/local/dao/LicenseRecordDao.kt`
+- `data/local/dao/IssuanceRequestDao.kt`
+**Acceptance Criteria:**
+- License binding mengikat product, tenant, device, plan/entitlement, expiry, sequence, key_id.
+- Sequence monotonik dan issuance idempotent.
+- Operasi issuance, request/idempotency, license record, audit atomik.
+- Signing failure rollback dan tidak menghasilkan QR sukses.
+- POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature yang terverifikasi.
+- Laundry adapter tetap disabled; tidak ada issuance Laundry.
+**Tes:** TC-11.
+
+### T12 — QR Issuer UI and Camera Flow
+**Prasyarat:** T11 lulus untuk mode yang kontraknya telah diverifikasi; izin kamera dan adapter status tersedia.
+**Target file:**
+- `feature/qrissuer/*`
+- `core/qr/QrParser.kt`
+- `core/qr/CameraScanner.kt`
+- `core/qr/adapter/*`
+**Acceptance Criteria:**
+- Scan QR offline dan parse defensif.
+- Ringkasan produk/tenant/device/challenge/status tampil sebelum keputusan.
+- Request expired/replay/malformed/binding mismatch ditolak.
+- Adapter nonaktif menampilkan status dan tidak menawarkan penerbitan.
+- QR Response hanya tampil setelah transaksi dan signing berhasil.
+- Kamera tidak tersedia/izin ditolak memiliki fallback error yang jelas.
+**Tes:** TC-12.
+
+### T13 — License Management and Dashboard
+**Prasyarat:** T11 dan T12 lulus.
+**Target file:**
+- `feature/licenses/*`
+- `feature/dashboard/*`
+- DAO/repository license dan dashboard query
+**Acceptance Criteria:**
+- Daftar/detail histori license menampilkan status, sequence, expiry, key_id dan binding.
+- Suspend/revoke sesuai kebijakan, alasan, autentikasi ulang, audit.
+- Dashboard menghitung data dari database lokal dan tidak mengarang status sinkronisasi.
+- Histori issuance tidak dapat diedit/dihapus dari UI.
+**Tes:** TC-13.
+
+### T14 — Backup, Restore, and Administrator Recovery
+**Prasyarat:** T01–T13 lulus; format envelope, KDF, authenticated encryption, dan Root authorization telah diputuskan serta ditinjau sebelum produksi.
+**Target file:**
+- `core/backup/BackupManager.kt`
+- `core/backup/BackupEnvelope.kt`
+- `domain/usecase/backup/*`
+- `feature/backup/*`
+- `data/local/dao/BackupRecordDao.kt`
+**Acceptance Criteria:**
+- Backup terenkripsi diekspor via SAF dan dapat dipindahkan antarperangkat.
+- Password/derived key tidak disimpan.
+- Validasi integritas, schema/app version, dan kompatibilitas dilakukan sebelum restore.
+- Restore menggunakan maintenance mode; file gagal tidak menyentuh database aktif.
+- Keystore private key lama tidak dianggap pulih dari backup.
+- Perangkat baru membuat key baru dan wajib Root authorization.
+- Tidak ada dua administrator aktif akibat restore tanpa prosedur otorisasi.
+**Tes:** TC-14.
+
+### T15 — Final Hardening, End-to-End, and Release Candidate
+**Prasyarat:** T00–T14 lulus; semua kontrak produksi yang diperlukan sudah diverifikasi.
+**Target file:**
+- File terkait seluruh modul untuk perbaikan Blocker/Critical saja.
+- `app/build.gradle.kts`, manifest, proguard/release config bila diperlukan.
+- Test source sets.
+**Acceptance Criteria:**
+- Seluruh checklist 08 lulus atau setiap pengecualian dinyatakan eksplisit dan disetujui.
+- Release build tidak memakai debug key/mock adapter.
+- Tidak ada secret dalam artefak/repository.
+- Offline flow, database migration, security, QR, dan backup/recovery diuji.
+- Identitas aplikasi, versioning, dan signing release tervalidasi.
+**Tes:** TC-15.
+
+## 3. Definition of Done per Task
+
+- Semua acceptance criteria task terpenuhi.
+- Build dan tes relevan benar-benar dijalankan.
+- Tidak ada Blocker/Critical terbuka.
+- Tidak ada perubahan di luar scope tanpa persetujuan.
+- Laporan hasil dan daftar file berubah tersedia.
+- Setelah [LULUS], buat Git checkpoint sebelum task berikutnya.
+
+## 4. Batas Implementasi yang Masih Menunggu Keputusan
+
+Task dapat membangun fondasi/interface, tetapi tidak boleh mengaktifkan fungsi produksi yang bergantung pada:
+- Algoritma signature, canonical serialization, envelope QR final dan key rotation POS.
+- Root authorization certificate/protocol.
+- Kontrak QR dan signed credit evidence Laundry.
+- Parameter KDF dan format backup envelope.
+- Identitas Android Admin App.
+- Kebijakan produk Laundry untuk demo/grace/expiry dan batas perangkat.
+
+Jika prasyarat tersebut belum tersedia, tandai bagian terkait [TERHALANG], jangan mengganti dengan asumsi atau fake key.
