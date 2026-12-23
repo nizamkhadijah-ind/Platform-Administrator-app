@@ -1,0 +1,364 @@
+# 05 — API CONTRACT
+# PLATFORM ADMINISTRATOR APP
+
+**Status:** Baseline kontrak internal dan pertukaran QR — Fase 3  
+**Model MVP:** Offline-first, tanpa backend wajib  
+**Database lokal:** Room  
+**Catatan:** Istilah API pada dokumen ini mencakup kontrak use case internal dan kontrak pertukaran QR; bukan berarti tersedia REST server.
+
+## 1. Batas Kontrak
+
+MVP tidak memiliki endpoint HTTP publik. Alur data berjalan melalui:
+1. UI → ViewModel → UseCase → Repository → Room.
+2. QR Request aplikasi produk → Product Adapter → Shared License Core.
+3. Shared License Core → Signing Service → QR Response.
+4. Backup file melalui Android Storage Access Framework.
+
+Jangan membuat Retrofit/server/API URL hanya untuk memenuhi istilah "API". Backend dan sinkronisasi cloud berada di luar MVP.
+
+## 2. Aturan Umum Data
+
+- Semua ID internal UUID.
+- product_id, tenant_id, device_id, request_id dan license_id mengikuti identitas kontrak masing-masing.
+- Timestamp kontrak UTC epoch milliseconds atau representasi final yang disepakati pada QR contract. Jangan mencampur format dalam satu versi.
+- Nominal uang integer Rupiah.
+- JSON disimpan hanya untuk snapshot/metadata terkontrol; jangan menjadikan JSON sebagai pengganti kolom relasional inti.
+- Input QR dan file backup dianggap tidak tepercaya.
+- Semua operasi mutasi memiliki hasil eksplisit dan error code domain.
+- Operasi sensitif memerlukan autentikasi ulang.
+- Data sensitif tidak ditulis ke log.
+
+## 3. Kontrak Use Case Internal
+
+Bentuk di bawah adalah kontrak logis. Implementasi Kotlin dapat memakai sealed result/domain model; nama tipe harus konsisten dengan dokumen ini.
+
+### 3.1 Product Registry
+
+**CreateProduct**
+Request:
+- productId
+- name
+- applicationId? 
+- androidNamespace?
+- contractVersion
+- adapterKey
+- integrationStatus
+- metadata
+
+Response:
+- productId
+- status
+- createdAt
+
+Validasi:
+- productId unik dan format stabil.
+- adapter harus terdaftar.
+- adapter Laundry tetap DISABLED_PENDING_CONTRACT.
+- productId tidak dapat diganti setelah memiliki histori.
+
+**UpdateProduct**
+Request: productId, perubahan metadata yang diizinkan, alasan.
+Response: product snapshot terbaru.
+Error: NOT_FOUND, CONFLICT, PRODUCT_DISABLED, VALIDATION_ERROR.
+
+### 3.2 Tenant Registry
+
+**CreateTenant**
+Request:
+- productId
+- customerModel
+- displayName
+- ownerName?
+- contactPhone?
+- email?
+- businessReference?
+- notes?
+
+Response: tenantId, productId, customerModel, status, createdAt.
+
+Validasi:
+- product terdaftar dan aktif.
+- customerModel valid untuk produk.
+- Laundry: STANDARD_SUBSCRIPTION atau PERFUME_PARTNER_CREDIT.
+- Tenant ID dibuat Admin App; tidak boleh dikirim bebas oleh UI.
+- Model pelanggan tidak boleh diubah diam-diam setelah ada subscription/credit/issuance. Perubahan memerlukan proses migrasi eksplisit.
+
+### 3.3 Device Registry
+
+**RegisterOrResolveDevice**
+Request: productId, tenantId, deviceId, appVersion?, contractVersion?, deviceLabel?
+Response: deviceRef, status, bindingStatus.
+
+Validasi:
+- product/tenant cocok.
+- device identity bukan IMEI/serial.
+- revoked/suspended tidak dapat diotorisasi otomatis.
+
+**ChangeDeviceStatus**
+Request: deviceRef, action, reason, reauthenticationProof.
+Response: status, occurredAt, auditEventId.
+Error: NOT_FOUND, BINDING_MISMATCH, RECOVERY_NOT_AUTHORIZED, CONFLICT.
+
+### 3.4 Plans & Subscriptions
+
+**CreatePlan**
+Request: productId, planId, name, priceAmount, currency, durationDays?, planType, graceDays, maxDevices?, entitlements.
+Response: plan snapshot.
+
+**ActivateOrExtendSubscription**
+Request: tenantId, planId, activationType (PAID/TRIAL/ADMIN_ADJUSTMENT), verifiedPaymentId?; reason untuk adjustment.
+Response: subscriptionId, status, startedAt, validUntil, graceUntil, entitlementSnapshot.
+
+Validasi:
+- Hanya tenant model subscription.
+- Laundry STANDARD_SUBSCRIPTION dapat memakai use case ini.
+- Laundry PERFUME_PARTNER_CREDIT ditolak untuk aktivasi subscription SaaS.
+- Pembayaran harus VERIFIED untuk aktivasi berbayar.
+- Demo mengikuti kebijakan produk; tidak hardcode 14 hari.
+- Perpanjangan idempotent dan menghitung dari valid_until bila masih aktif, jika tidak dari waktu aktivasi baru.
+- Hasil perhitungan ditampilkan sebelum commit.
+
+### 3.5 Manual Payments
+
+**RecordPayment**
+Request: productId, tenantId, amount, currency, method, referenceNumber?, proofUri?, paidAt?
+Response: paymentId, status=PENDING_VERIFICATION.
+
+**VerifyPayment**
+Request: paymentId, decision (VERIFY/REJECT), note?, reauthenticationProof.
+Response: paymentId, status, verifiedAt?, auditEventId.
+
+Validasi:
+- amount > 0.
+- Payment belum diverifikasi/ditolak final.
+- Verifikasi tidak otomatis menerbitkan lisensi; alur alokasi dan aktivasi dilakukan eksplisit.
+- Payment dan license issuance adalah transaksi domain terpisah.
+- Tidak ada payment gateway MVP.
+
+### 3.6 QR Issuer
+
+**ParseAndValidateQrRequest**
+Input: raw QR string.
+Output:
+- productId
+- contractVersion
+- requestId
+- tenantId
+- deviceId
+- challenge metadata
+- request summary
+- validation status
+- validation error code?
+
+Validasi:
+- batas panjang payload dan encoding.
+- format/version dikenal.
+- product_id terdaftar dan adapter aktif.
+- challenge dan request belum expired/replay.
+- tenant/device binding cocok.
+- request tidak dipercaya hanya karena field identitasnya valid.
+- QR Laundry ditolak selama adapter nonaktif.
+
+**IssueQrResponse**
+Request:
+- validatedRequestId
+- administratorDecision
+- reauthenticationProof
+- optional payment/subscription action reference
+
+Response:
+- responsePayload (opaque, mengikuti adapter contract)
+- responseDigest
+- licenseId
+- licenseSequence
+- issuedAt
+
+Operasi atomik:
+1. Recheck state request dan entitlement dalam transaksi.
+2. Pastikan pembayaran/aktivasi sah.
+3. Tentukan license sequence berikutnya.
+4. Bentuk canonical payload adapter.
+5. Sign melalui SigningService.
+6. Simpan license_records, issuance_requests, sequence/idempotency, dan audit.
+7. Commit.
+8. Baru tampilkan QR.
+
+Jika signing atau commit gagal, jangan menghasilkan response sukses.
+
+### 3.7 License Management
+
+**SuspendOrRevokeLicense**
+Request: licenseId, action, reason, reauthenticationProof.
+Response: licenseId, newStatus, auditEventId.
+
+**GetLicenseHistory**
+Request: tenantId, optional deviceRef, pagination.
+Response: daftar issuance berurutan berdasarkan issuedAt/sequence.
+
+Aturan: sequence monotonik untuk binding sesuai kontrak; perubahan status tidak menghapus issuance historis. Revocation pada perangkat offline tidak dijanjikan instan.
+
+### 3.8 Credit Management — Mitra Parfum
+
+**GrantCreditLot**
+Request: tenantId, quantity, receivedAt, sourcePaymentId?, reason.
+Response: lotId, grantedQuantity, expiresAt, ledgerEntryId.
+
+Validasi:
+- tenant.customerModel harus PERFUME_PARTNER_CREDIT.
+- Hanya produk yang mengaktifkan model kredit.
+- Untuk Laundry mitra parfum, expiry 12 bulan kalender sejak receivedAt.
+- Pembayaran terkait harus verified jika lot dibeli; grant manual harus punya reason dan audit.
+
+**ReconcileCreditConsumption**
+Request: tenantId, signedEvidence, evidenceContractVersion.
+Response: acceptedEntries, rejectedEntries, updatedLotBalances.
+
+Validasi:
+- Hanya bukti konsumsi yang autentik dan sesuai kontrak Laundry yang dapat diposting sebagai VERIFIED.
+- QR Request biasa bukan bukti konsumsi.
+- FEFO ditentukan dari lot expiry terdekat, lalu receivedAt.
+- Idempotency wajib berdasarkan event identity dari bukti.
+- Jangan mengonsumsi kredit untuk STANDARD_SUBSCRIPTION.
+- Karena QR Laundry belum tersedia, use case ini tidak boleh diaktifkan di UI/adapter produksi sampai kontrak bukti tersedia.
+
+### 3.9 Audit
+
+**QueryAuditEvents**
+Request: filter entityType?, entityId?, action?, outcome?, from?, to?, page, pageSize.
+Response: daftar event read-only.
+
+Tidak ada use case edit/delete audit melalui UI.
+
+### 3.10 Backup & Recovery
+
+**CreateBackup**
+Request: destinationUri, password (transient in-memory only), reauthenticationProof.
+Response: backupId, schemaVersion, fileSize, integrityDigest, status.
+
+**ValidateBackup**
+Request: sourceUri, password (transient).
+Response: valid, schemaVersion, appVersion, createdAt, integrityStatus, compatibilityStatus.
+
+**RestoreBackup**
+Request: validatedBackupToken, reauthenticationProof.
+Response: restoredSchemaVersion, restoredAt, auditEventId.
+
+Aturan:
+- Password tidak disimpan/log.
+- Validasi dilakukan sebelum database aktif disentuh.
+- Restore masuk maintenance mode dan mencegah mutasi paralel.
+- Backup tidak berisi private key Keystore.
+- Recovery perangkat baru memerlukan Root authorization terhadap Administrator Signing Key baru.
+
+## 4. Kontrak QR Lintas Produk
+
+### 4.1 Envelope Konseptual
+
+QR Request dan QR Response harus memiliki envelope versioned yang mengidentifikasi:
+- message type
+- protocol/contract version
+- product identifier
+- payload encoding
+- payload
+
+Ini hanya struktur konseptual. Prefix, delimiter, JSON/CBOR, Base64URL, ukuran maksimum, canonical serialization, dan signature algorithm belum dikunci. Jangan implementasikan contoh format konseptual sebagai kontrak final.
+
+### 4.2 POS Parfum
+
+Baseline POS:
+- Request berisi challenge acak, request_id, product_id, tenant_id, device_id, jenis request, versi aplikasi/kontrak, metadata lisensi yang diperlukan.
+- Challenge maksimal 10 menit.
+- Response mengikat challenge, product_id, tenant_id, device_id, license_id, license_sequence, plan, entitlement, key_id, signature.
+- POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
+- Response idempotent; scan ulang tidak menggandakan masa aktif.
+
+Batas: final byte format, canonical serialization, signature algorithm dan key rotation belum disepakati. Implementasi adapter wajib mengacu kontrak aktual POS sebelum mengaktifkan signing produksi.
+
+### 4.3 Laundry Management
+
+- Product ID: LAUNDRY_MANAGEMENT.
+- QR Request/Response belum terbukti tersedia.
+- Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
+- Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
+- Integrasi dilakukan setelah Admin App selesai dibangun dan kontrak/aplikasi Laundry tersedia serta diverifikasi.
+- Model bisnis yang harus didukung saat kontrak siap:
+  - STANDARD_SUBSCRIPTION: langganan SaaS, tanpa kredit per order.
+  - PERFUME_PARTNER_CREDIT: konsumsi satu kredit per order tersimpan, kredit lot berlaku 12 bulan dan FEFO.
+- License, subscription, credit, dan loyalty points tetap terpisah.
+
+## 5. Signing Contract
+
+SigningService menyediakan operasi logis:
+- getActiveKeyMetadata()
+- sign(canonicalPayload)
+- verifyRootAuthorization(authorizationEnvelope)
+- activateNewAdministratorKey(authorizationEnvelope)
+
+Ketentuan:
+- Interface tidak mengekspos private key bytes.
+- Private key administrator berada di Android Keystore.
+- Root private key tetap offline.
+- Jika signing gagal, error SIGNING_UNAVAILABLE.
+- Algoritma, key curve/size, digest, canonicalization, certificate format, dan rotation protocol harus diputuskan bersama kontrak POS; belum final pada dokumen ini.
+- Jangan membuat fallback unsigned response.
+
+## 6. Error Contract
+
+| Kode | Makna | Perilaku UI |
+|---|---|---|
+| VALIDATION_ERROR | Input/payload tidak valid | Tandai field atau minta scan ulang |
+| NOT_FOUND | Data tidak ditemukan | Kembali ke pencarian |
+| CONFLICT | Duplikasi/perubahan konflik | Muat ulang data |
+| PRODUCT_DISABLED | Produk nonaktif | Blokir operasi |
+| ADAPTER_UNAVAILABLE | Adapter belum siap | Tampilkan status integrasi |
+| REQUEST_EXPIRED | Challenge/request kedaluwarsa | Minta QR baru |
+| REPLAY_DETECTED | Request/challenge pernah dipakai | Blokir dan catat audit |
+| BINDING_MISMATCH | Produk/tenant/device tidak cocok | Blokir dan tampilkan ringkasan aman |
+| SUBSCRIPTION_INACTIVE | Hak subscription tidak aktif | Arahkan ke pemeriksaan paket |
+| PAYMENT_NOT_VERIFIED | Pembayaran belum diverifikasi | Blokir aktivasi berbayar |
+| DEVICE_NOT_AUTHORIZED | Device belum/ tidak berhak | Blokir penerbitan |
+| CREDIT_INSUFFICIENT | Kredit mitra tidak cukup | Blokir order/license action sesuai kontrak |
+| SIGNING_UNAVAILABLE | Key/signing tidak tersedia | Jangan tampilkan QR sukses |
+| BACKUP_INVALID | File/password/integritas gagal | Database aktif tidak disentuh |
+| BACKUP_INCOMPATIBLE | Versi backup tidak didukung | Tolak restore |
+| RECOVERY_NOT_AUTHORIZED | Root authorization tidak sah | Batalkan recovery |
+| STORAGE_FAILURE | Database/file storage gagal | Batalkan mutasi, jangan klaim sukses |
+
+Error internal boleh memiliki detail diagnostik terpisah, tetapi tidak boleh membocorkan secret atau stack trace ke UI.
+
+## 7. Idempotency dan Konsistensi
+
+- Semua command yang berpotensi diulang memiliki operation/request ID.
+- Pembayaran tidak boleh diverifikasi dua kali dengan hasil ganda.
+- Aktivasi/perpanjangan subscription tidak boleh menggandakan durasi saat retry.
+- QR Request yang sama tidak menerbitkan license sequence baru pada retry.
+- Credit evidence yang sama hanya diposting sekali.
+- Backup restore tidak boleh berjalan paralel dengan mutasi.
+- Mutasi bisnis, ledger terkait, dan audit penting commit dalam satu transaksi.
+- UI hanya menampilkan sukses setelah commit selesai.
+
+## 8. Kontrak Waktu dan Expiry
+
+- Simpan timestamp sebagai UTC.
+- Challenge POS mengikuti baseline maksimal 10 menit.
+- Credit lot Laundry mitra berlaku 12 bulan kalender sejak received_at.
+- Subscription duration, trial, grace, dan offline expiry ditentukan per produk/paket.
+- Jangan menerapkan demo 14 hari atau grace 30 hari POS ke Laundry secara otomatis.
+- Perubahan jam perangkat dan last-known trusted time mengikuti kebijakan lisensi per produk; belum ada klaim perlindungan sempurna saat perangkat sepenuhnya offline.
+
+## 9. Kontrak Storage dan File
+
+- Bukti pembayaran disimpan sebagai URI privat/SAF dengan permission yang dikelola aplikasi; jangan mengasumsikan path filesystem permanen.
+- Backup diekspor melalui SAF.
+- Semua file impor divalidasi ukuran, format, versi, dan integritas sebelum diproses.
+- File gagal validasi tidak boleh mengubah database.
+- Nama file tidak boleh menjadi sumber kebenaran; metadata envelope yang diverifikasi adalah acuan.
+
+## 10. Kriteria Selesai Fase 3 — API Contract
+
+- Batas tidak adanya REST/backend MVP dinyatakan.
+- Semua modul memiliki use case dan bentuk request/response logis.
+- QR POS mengikuti baseline dan ketidakpastian kontrak final tetap terlihat.
+- QR Laundry tetap dinonaktifkan sampai kontrak diverifikasi.
+- Model pelanggan umum Laundry dan mitra parfum tidak tercampur.
+- Error, idempotency, transaksi, waktu, signing, dan backup memiliki aturan.
