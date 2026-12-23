@@ -24,6 +24,7 @@
 - [ ] Aplikasi terbuka tanpa crash dan Compose root tampil.
 - [ ] Package/applicationId bukan milik POS atau Laundry.
 - [ ] Build config/repository tidak memuat secret.
+- [ ] Unit test runner dan instrumented/UI test runner dapat menjalankan minimal satu smoke test.
 
 ### TC-01 — Room Database and Migration (T01)
 - [ ] Database dibuat pertama kali tanpa crash.
@@ -63,6 +64,13 @@
 - [ ] Signing unavailable menghasilkan error dan tidak menghasilkan signature/QR sukses.
 - [ ] Tidak ada debug/fake key pada release artifact.
 - [ ] Root authorization palsu/invalid ditolak.
+- [ ] First run mendeteksi bootstrap belum selesai; bootstrap hanya dapat dilakukan satu kali.
+- [ ] PIN dan konfirmasi tidak cocok ditolak; PIN plaintext tidak pernah disimpan.
+- [ ] App Lock muncul setelah aplikasi dibuka ulang/restart; PIN benar membuka akses.
+- [ ] Ubah PIN memerlukan autentikasi ulang dan PIN baru berlaku setelah commit.
+- [ ] Lupa PIN tidak menyediakan bypass/reset lokal; recovery memerlukan Root authorization.
+- [ ] Generate/activate/retire/revoke key memperbarui metadata dan audit; public key dapat diekspor tanpa private key.
+- [ ] Kegagalan bootstrap/key creation tidak meninggalkan status setengah aktif.
 
 ### TC-05 — Product Registry (T05)
 - [ ] POS_PARFUM dan LAUNDRY_MANAGEMENT tersedia setelah seed.
@@ -90,6 +98,11 @@
 - [ ] Setiap perubahan status menambah device_binding_history dan audit.
 - [ ] Device revoked tidak otomatis diotorisasi ulang.
 - [ ] Restore database tidak mengotorisasi perangkat baru.
+- [ ] Transfer source ACTIVE ke target valid mencabut source, mengotorisasi target, dan membuat history kedua sisi + audit.
+- [ ] Transfer ke target yang sudah terikat tenant lain ditolak tanpa mutasi.
+- [ ] Transfer yang melampaui max_devices/entitlement ditolak.
+- [ ] Simulasikan kegagalan di tengah transfer: seluruh perubahan rollback.
+- [ ] Request berikutnya dari source lama ditolak; histori menghubungkan source dan target.
 
 ### TC-08 — Plans and Subscriptions (T08)
 - [ ] Paket dapat dibuat dan divalidasi.
@@ -103,6 +116,11 @@
 - [ ] Perpanjangan setelah expiry memakai waktu aktivasi baru.
 - [ ] Retry command tidak menggandakan masa aktif.
 - [ ] Perubahan paket tidak mengubah snapshot lisensi historis.
+- [ ] Uji transisi TRIAL ke ACTIVE/GRACE/EXPIRED berdasarkan waktu dan kebijakan produk.
+- [ ] Uji SUSPENDED/CANCELLED serta larangan aktivasi/issuance yang tidak eligible.
+- [ ] Evaluasi expiry/grace berulang tidak menggandakan event atau mengubah tanggal secara keliru.
+- [ ] Plan/entitlement change mencatat before/after di audit dan berlaku hanya pada issuance baru.
+- [ ] Uji perpanjangan tepat sebelum, tepat pada, dan setelah valid_until.
 
 ### TC-09 — Manual Payment and Allocation (T09)
 - [ ] Record payment nominal positif berhasil.
@@ -138,6 +156,9 @@
 - [ ] QR Response tidak dibuat jika kontrak produksi belum diverifikasi.
 - [ ] Payload POS diverifikasi terhadap fixture resmi POS sebelum production enablement.
 - [ ] Laundry adapter tetap disabled.
+- [ ] Eligibility recheck menolak tenant/device/product nonaktif, subscription tidak eligible, payment belum VERIFIED, batas perangkat terlampaui, atau key tidak aktif.
+- [ ] Snapshot entitlement pada license record tidak berubah setelah plan diedit.
+- [ ] Kegagalan audit dalam transaksi issuance membatalkan issuance.
 
 ### TC-12 — QR Issuer UI and Camera (T12)
 - [ ] Scan QR valid offline berhasil.
@@ -159,6 +180,12 @@
 - [ ] Dashboard menghitung data lokal dengan benar.
 - [ ] Dashboard tidak menampilkan status sinkronisasi server fiktif.
 - [ ] Empty state dan error state tampil benar.
+- [ ] Halaman Audit dapat mencari teks aman dan memfilter entity/action/outcome/rentang waktu.
+- [ ] Pagination stabil; detail event menampilkan actor, waktu, objek, outcome, reason, dan before/after yang tersedia.
+- [ ] Audit UI read-only; tidak ada aksi edit/delete.
+- [ ] PIN, password, private key, token, dan bukti pembayaran lengkap tidak pernah tampil di Audit UI.
+- [ ] Event perubahan product, tenant, device transfer, plan/subscription, payment, credit, license, key, bootstrap, recovery, backup/restore dapat ditemukan.
+- [ ] Loading/empty/error state Audit dapat diuji.
 
 ### TC-14 — Backup, Restore, and Recovery (T14)
 - [ ] Backup terenkripsi dapat diekspor melalui SAF.
@@ -174,7 +201,8 @@
 - [ ] Root authorization valid diperlukan untuk aktivasi otoritas baru.
 - [ ] Root authorization palsu/expired ditolak.
 - [ ] Restore tidak membuat dua administrator aktif.
-- [ ] Histori pembayaran, lisensi, audit, dan credit ledger tetap utuh.
+- [ ] Histori pembayaran, lisensi, audit, device transfer, dan credit ledger tetap utuh.
+- [ ] Recovery memperbarui key lifecycle/audit; PIN lama tidak dapat membuka otoritas baru kecuali kebijakan recovery menyatakan sebaliknya.
 
 ### TC-15 — Final Hardening and Release Candidate (T15)
 - [ ] Semua TC-00 sampai TC-14 yang applicable lulus.
@@ -225,7 +253,8 @@
 - [ ] Daftarkan dan otorisasi device.
 - [ ] Revoke dengan alasan dan autentikasi ulang.
 - [ ] Pastikan history dan audit bertambah.
-- [ ] Pastikan request baru dari device revoked ditolak.
+- [ ] Transfer otorisasi ke device pengganti; source revoked dan target active.
+- [ ] Pastikan request baru dari device source ditolak dan target mengikuti binding baru.
 
 ### E2E-06 — Recovery Perangkat Administrator
 - [ ] Buat backup terenkripsi.
