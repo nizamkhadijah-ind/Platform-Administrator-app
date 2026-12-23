@@ -46,7 +46,7 @@ Alur: Compose Screen → ViewModel → UseCase/Domain Service → Repository →
 
 Struktur logis (buat hanya folder yang diperlukan):
 
-    app/src/main/java/<admin_namespace>/
+    app/src/main/java/com/sumberbarokah/adminapp/
       app/ (MainActivity, navigation, DI)
       core/ (common, database, security, qr, backup, time, ui)
       data/ (local/dao, entity, mapper; repository)
@@ -64,7 +64,7 @@ Struktur logis (buat hanya folder yang diperlukan):
         audit/
         backup/
 
-Package dan applicationId Admin App belum ditentukan. Jangan menyalin namespace POS atau Laundry; Admin App harus memiliki identitas Android sendiri.
+Identitas Android Admin App telah ditetapkan: applicationId `com.sumberbarokah.adminapp` dan namespace `com.sumberbarokah.adminapp`. Gunakan package path `com/sumberbarokah/adminapp/`; jangan memakai tanda hubung atau menyalin namespace POS/Laundry.
 
 ## 5. Modul Domain
 
@@ -169,7 +169,7 @@ Format backup harus versioned dan menggunakan authenticated encryption (misalnya
 
 Aplikasi Android tidak memerlukan .env runtime untuk secret. Jangan menanam secret signing/root key di BuildConfig, resource, source code, atau repository.
 
-Konfigurasi build non-secret: applicationId/namespace Admin App (pending), SDK, versionCode, versionName, dan feature flags debug/test. Debug signing palsu tidak boleh aktif pada release. Jika CI membutuhkan variabel, dokumentasikan hanya nama non-secret; secret disimpan di GitHub Actions Secrets. Jangan membuat .env tanpa kebutuhan nyata.
+Konfigurasi build non-secret: applicationId dan namespace Admin App wajib `com.sumberbarokah.adminapp`, SDK, versionCode, versionName, dan feature flags debug/test. Debug signing palsu tidak boleh aktif pada release. Jika CI membutuhkan variabel, dokumentasikan hanya nama non-secret; secret disimpan di GitHub Actions Secrets. Jangan membuat .env tanpa kebutuhan nyata.
 
 ## 14. Error Handling
 
