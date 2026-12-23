@@ -1,0 +1,215 @@
+# 02 — SYSTEM ARCHITECTURE
+# PLATFORM ADMINISTRATOR APP
+
+**Status:** Baseline arsitektur — Fase 2  
+**Platform:** Android, offline-first  
+**Repository:** nizamkhadijah-ind/Platform-Administrator-app
+
+## 1. Tujuan dan Batas
+
+Admin App adalah aplikasi Android privat untuk satu administrator dan satu perangkat utama pada MVP. Aplikasi mengelola data platform lokal, menerbitkan otorisasi/lisensi bertanda tangan, serta bertukar data dengan aplikasi produk melalui QR.
+
+Tidak ada backend wajib, akun cloud, atau sinkronisasi otomatis pada MVP. Database Admin App bukan database operasional POS/Laundry.
+
+## 2. Tech Stack
+
+| Area | Pilihan | Aturan |
+|---|---|---|
+| Bahasa | Kotlin | Bahasa utama |
+| UI | Jetpack Compose + Material 3 | Satu design system |
+| Arsitektur | MVVM + Repository | Use case untuk aturan bisnis |
+| DI | Hilt | Hindari service locator buatan sendiri |
+| Database | Room / SQLite | Foreign key dan transaksi aktif |
+| Preferensi | DataStore | Hanya preferensi non-transaksional |
+| Background | WorkManager | Pekerjaan terjadwal yang diperlukan |
+| QR | CameraX + ML Kit Barcode Scanning | Scan offline, validasi di domain |
+| Security | Android Keystore | Lindungi private signing key |
+| Async | Coroutines + Flow | Tidak ada I/O di main thread |
+| Waktu | java.time | Timestamp kontrak UTC epoch millis |
+| Build | Gradle Kotlin DSL | Dependency terpusat |
+
+Versi dependency dipilih saat implementasi berdasarkan kompatibilitas SDK dan perangkat uji. Jangan menambahkan library tanpa kebutuhan MVP. Tetapkan minSdk setelah baseline perangkat target diperiksa; jangan menaikkannya tanpa alasan.
+
+## 3. Pola Arsitektur
+
+Alur: Compose Screen → ViewModel → UseCase/Domain Service → Repository → Room / Keystore / QR Adapter.
+
+- UI tidak mengakses Room, Keystore, atau signing API langsung.
+- ViewModel mengelola state layar, bukan aturan bisnis inti.
+- Repository mengabstraksi penyimpanan.
+- Domain tidak bergantung pada UI Android.
+- Mutasi lintas tabel yang membentuk satu keputusan memakai transaksi Room.
+- Penerbitan lisensi, issuance ledger, idempotency record, dan audit harus konsisten secara atomik.
+- Hindari generic framework berlebihan.
+
+## 4. Struktur Folder Target
+
+Struktur logis (buat hanya folder yang diperlukan):
+
+    app/src/main/java/<admin_namespace>/
+      app/ (MainActivity, navigation, DI)
+      core/ (common, database, security, qr, backup, time, ui)
+      data/ (local/dao, entity, mapper; repository)
+      domain/ (model, repository, usecase, service)
+      feature/
+        dashboard/
+        products/
+        tenants/
+        devices/
+        plans/
+        subscriptions/
+        payments/
+        qrissuer/
+        licenses/
+        audit/
+        backup/
+
+Package dan applicationId Admin App belum ditentukan. Jangan menyalin namespace POS atau Laundry; Admin App harus memiliki identitas Android sendiri.
+
+## 5. Modul Domain
+
+1. Product Registry.
+2. Tenant Registry.
+3. Device Registry.
+4. Plans & Subscriptions.
+5. Manual Payments.
+6. QR Issuer.
+7. License Management.
+8. Credit Management untuk produk/model pelanggan yang memakai kredit.
+9. Audit Ledger.
+10. Backup & Recovery.
+
+Credit Management terpisah dari Subscription dan License. Pelanggan umum Laundry tidak mengonsumsi kredit per order. Poin loyalitas Laundry juga entitas terpisah.
+
+## 6. Adapter Produk dan Shared Core
+
+Adapter bertanggung jawab mengenali product_id/versi kontrak, memvalidasi struktur QR Request produk, memetakan payload ke model domain, serta membentuk response sesuai kontrak produk.
+
+Shared License Core bertanggung jawab memvalidasi tenant/device/status/paket/pembayaran, menentukan otorisasi, mengelola idempotency dan sequence, meminta signing service, serta menyimpan issuance dan audit.
+
+Status adapter:
+- POS_PARFUM: adapter pertama; wajib mengikuti kontrak POS yang diverifikasi.
+- LAUNDRY_MANAGEMENT: tercatat di Product Registry tetapi DISABLED_PENDING_CONTRACT. Tidak boleh menerbitkan QR sampai kontrak dan implementasi Laundry diverifikasi.
+- Produk lain: nonaktif secara default.
+
+Jangan menganggap QR POS kompatibel dengan Laundry.
+
+## 7. State Management
+
+- Setiap layar memiliki ViewModel dan UI state immutable.
+- State dibaca melalui Flow dari repository.
+- UI mengirim intent/event; ViewModel memanggil use case.
+- Bedakan loading, success, empty, validation error, dan operational error.
+- Jangan menyimpan data bisnis duplikat di DataStore.
+- PIN, password backup, private key, dan secret tidak boleh disimpan di DataStore/SharedPreferences/log.
+- Navigasi membawa ID, bukan objek sensitif penuh.
+
+## 8. Database dan Transaksi
+
+Room adalah sumber data utama. Skema rinci ada di docs/03-DATABASE-SCHEMA.md.
+
+- UUID sebagai primary key internal.
+- ID bisnis seperti product_id memiliki unique constraint.
+- Foreign key aktif.
+- Timestamp kontrak disimpan UTC epoch millis.
+- Uang disimpan integer Rupiah, bukan Float/Double.
+- Kredit disimpan integer.
+- Mutasi subscription, payment, issuance, credit ledger, device binding, dan audit memakai transaksi.
+- Migration Room eksplisit; destructive migration dilarang pada database produksi.
+- Database version dan backup schema version wajib dicatat.
+
+## 9. Keamanan Kunci dan Signature
+
+Hierarki:
+- Root Signing Key: offline, tidak disimpan di database/perangkat operasional.
+- Administrator Signing Key: dibuat pada perangkat Admin App dan dilindungi Android Keystore.
+- Product Verification Public Key: dipakai aplikasi produk untuk verifikasi.
+
+Private key tidak pernah diekspor ke log, backup database, atau QR. Database hanya menyimpan key_id, metadata publik, status, fingerprint, dan sertifikat/otorisasi publik. Signing melalui SigningService; kegagalan key menghasilkan fail-closed.
+
+Recovery membuat key administrator baru dan Root Key mengotorisasinya. Restore database tidak memulihkan private key Android Keystore lama. Autentikasi ulang diperlukan sebelum verifikasi pembayaran, penerbitan lisensi, revoke, export backup, dan recovery.
+
+**Belum dikunci:** algoritma signature, canonical serialization, format sertifikat Root-to-Administrator, encoding QR, dan detail rotasi. Harus kompatibel dengan kontrak POS aktual. Jangan mengunci format final secara sepihak.
+
+## 10. QR Processing dan Idempotency
+
+1. Scan dan decode QR sebagai input tidak tepercaya.
+2. Validasi ukuran, encoding, versi, product_id, dan adapter.
+3. Validasi challenge, request_id, waktu berlaku, tenant, dan device.
+4. Muat status bisnis dari database.
+5. Tampilkan ringkasan dan tindakan yang diizinkan.
+6. Setelah konfirmasi administrator, jalankan transaksi penerbitan.
+7. Bentuk payload sesuai kontrak adapter dan sign.
+8. Simpan issuance, idempotency record, sequence, dan audit secara atomik.
+9. Tampilkan QR Response hanya jika seluruh proses berhasil.
+
+Request expired/replay, salah produk/tenant/device ditolak. Request yang sama tidak boleh menggandakan masa aktif atau sequence. Signature gagal berarti tidak ada response sukses. Terapkan batas ukuran payload dan parsing defensif.
+
+## 11. Pembayaran dan Hak Produk
+
+- Pembayaran manual diverifikasi administrator; tanpa payment gateway MVP.
+- Payment record terpisah dari subscription dan license issuance.
+- Paket dan entitlement dikonfigurasi per produk.
+- Demo/grace/expiry adalah kebijakan per produk; jangan hardcode nilai POS untuk Laundry.
+- Laundry pelanggan umum memakai subscription SaaS dan tidak mengonsumsi kredit.
+- Laundry mitra parfum memakai credit lot: berlaku 12 bulan sejak lot diterima dan dikonsumsi FEFO.
+- Poin loyalitas Laundry bukan kredit order.
+- Admin App mencatat grant dan transaksi kredit yang diterima/diotorisasi. Konsumsi order offline hanya sah jika ada bukti/rekonsiliasi bertanda tangan dari aplikasi Laundry. Jangan mengurangi saldo pusat hanya dari QR Request yang tidak tepercaya.
+- Credit adapter Laundry nonaktif sampai kontrak integrasi diverifikasi.
+
+## 12. Backup dan Recovery
+
+MVP mendukung backup manual terenkripsi ke file yang dapat dipindahkan. Validasi format, versi schema, ukuran, integritas, dan kelengkapan sebelum restore. Restore berjalan dalam maintenance mode. Jangan menimpa database aktif sebelum backup lolos validasi.
+
+Private key Android Keystore tidak termasuk backup. Perangkat baru membuat Administrator Signing Key baru yang harus diotorisasi Root Key offline.
+
+Format backup harus versioned dan menggunakan authenticated encryption (misalnya AES-GCM) dengan kunci turunan password backup, salt, serta parameter KDF yang tersimpan di envelope. Password tidak disimpan. Parameter KDF dan format envelope harus ditetapkan dan diuji sebelum implementasi. Backup tidak boleh bergantung pada Keystore perangkat lama.
+
+## 13. Konfigurasi dan Environment
+
+Aplikasi Android tidak memerlukan .env runtime untuk secret. Jangan menanam secret signing/root key di BuildConfig, resource, source code, atau repository.
+
+Konfigurasi build non-secret: applicationId/namespace Admin App (pending), SDK, versionCode, versionName, dan feature flags debug/test. Debug signing palsu tidak boleh aktif pada release. Jika CI membutuhkan variabel, dokumentasikan hanya nama non-secret; secret disimpan di GitHub Actions Secrets. Jangan membuat .env tanpa kebutuhan nyata.
+
+## 14. Error Handling
+
+Kode domain minimum:
+- VALIDATION_ERROR
+- NOT_FOUND
+- CONFLICT
+- PRODUCT_DISABLED
+- ADAPTER_UNAVAILABLE
+- REQUEST_EXPIRED
+- REPLAY_DETECTED
+- BINDING_MISMATCH
+- SUBSCRIPTION_INACTIVE
+- PAYMENT_NOT_VERIFIED
+- DEVICE_NOT_AUTHORIZED
+- SIGNING_UNAVAILABLE
+- BACKUP_INVALID
+- BACKUP_INCOMPATIBLE
+- RECOVERY_NOT_AUTHORIZED
+- STORAGE_FAILURE
+
+Pesan UI harus dapat ditindaklanjuti, tanpa stack trace/secret. Log tidak boleh mencatat PIN, password backup, private key, payload sensitif utuh, atau bukti pembayaran lengkap.
+
+## 15. Kinerja dan Offline
+
+Semua fungsi inti berjalan tanpa internet. Jangan menampilkan status sinkronisasi server yang tidak ada. Database dan kamera tidak berjalan di main thread. Tangani kamera tidak tersedia/izin ditolak. Jika ruang habis atau database gagal ditulis, hentikan mutasi dan jangan memberi status sukses palsu.
+
+## 16. Pending
+
+- Package/applicationId/namespace Admin App.
+- SDK minimum setelah baseline perangkat.
+- Algoritma signature dan canonical serialization kompatibel POS.
+- QR schema final POS dan Laundry.
+- Root authorization certificate dan key rotation.
+- Parameter KDF dan envelope backup.
+- Batas perangkat per paket dan kebijakan perpindahan.
+- Demo/grace/expiry Laundry.
+- Pembuktian konsumsi kredit offline Laundry.
+- Distribusi public key ke aplikasi produk.
+
+## 17. Kriteria Selesai Fase 2
+
+Stack dan pola arsitektur ditetapkan; batas Shared License Core/adapter jelas; offline-first dan single-admin dipertahankan; keamanan key, QR, idempotency, backup, recovery memiliki batas eksplisit; hal yang belum diketahui tetap pending; skema dan migrasi dirinci di docs/03-DATABASE-SCHEMA.md.
