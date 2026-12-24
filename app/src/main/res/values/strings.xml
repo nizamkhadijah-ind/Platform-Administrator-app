@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Platform Admin</string>
+    <string name="app_full_title">Platform Administrator</string>
+    <string name="foundation_badge_offline">Data tersimpan lokal</string>
+    <string name="foundation_card_title">Fondasi Aplikasi Siap</string>
+    <string name="foundation_card_subtitle">Mode offline-first untuk administrator platform tunggal</string>
+    <string name="foundation_identity_label">Identitas Aplikasi</string>
+    <string name="foundation_version_label">Versi Fondasi</string>
+    <string name="foundation_runtime_label">Status Sistem Dasar</string>
+    <string name="foundation_runtime_value">Compose Material 3 &amp; Hilt aktif</string>
+    <string name="foundation_note">Fondasi teknis aplikasi telah siap. Modul operasional akan ditambahkan secara bertahap pada tahap berikutnya.</string>
+    <string name="cd_admin_emblem">Logo Platform Administrator</string>
+    <string name="cd_offline_status_icon">Ikon penyimpanan lokal offline</string>
+    <string name="cd_verified_icon">Ikon status sistem siap</string>
+</resources>
