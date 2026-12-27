@@ -342,8 +342,7 @@ Batas: final byte format, canonical serialization, signature algorithm dan key r
 - Product ID: LAUNDRY_MANAGEMENT.
 - Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
 - Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
-- QR Request/Response Laundry tetap belum tersedia dan adapter tetap DISABLED_PENDING_CONTRACT sampai kontrak byte-level dan implementasi kedua aplikasi diverifikasi.
-- QR Request/Response belum terbukti tersedia.
+- QR Request/Response Laundry belum tersedia dan adapter tetap DISABLED_PENDING_CONTRACT sampai kontrak byte-level serta implementasi kedua aplikasi diverifikasi.
 - Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
 - Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
 - Integrasi dilakukan setelah Admin App selesai dibangun dan kontrak/aplikasi Laundry tersedia serta diverifikasi.
@@ -451,6 +450,7 @@ Nama tabel dan kolom pada `03-DATABASE-SCHEMA.md` adalah nama fisik kanonis (sna
 Pemetaan field penting:
 - `productId` → `products.product_id`, `tenants.product_id`, `devices.product_id`, dan kolom `product_id` terkait.
 - `tenantId` → `tenants.tenant_id` dan kolom `tenant_id` terkait.
+- `centralBusinessId` → `tenants.id` (primary key internal Admin App); jangan mengirimkannya sebagai pengganti `tenantId` pada QR Request/Response.
 - `deviceId` → `devices.device_id`; referensi relasional ke `devices.id` memakai `device_id_ref`.
 - `planId` → `plans.plan_id`; relasi internal ke `plans.id` memakai `plan_id_ref`.
 - `subscriptionId` → `subscriptions.subscription_id`; relasi internal ke `subscriptions.id` memakai `subscription_id_ref`.
