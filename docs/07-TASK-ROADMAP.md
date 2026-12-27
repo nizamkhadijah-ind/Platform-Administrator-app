@@ -131,7 +131,10 @@
 - Create/list/detail/update status tenant tersedia.
 - Perubahan status/identitas tenant dicatat pada audit dengan before/after yang aman.
 - Tenant selalu terkait satu product_id.
-- tenant_id dibuat aplikasi dan unik.
+- tenant_id berasal dari aplikasi produk (POS/Zamira), berupa UUID stabil; Admin App tidak membuat atau mengganti nilai tersebut.
+- Admin App membuat centralBusinessId internal (tenants.id) terpisah dan mengembalikannya sebagai referensi registry pusat.
+- Tenant dibuat/di-resolve hanya dari QR Request yang lolos validasi; UI tidak menyediakan input bebas untuk tenant_id.
+- Resolve idempotent untuk product_id + tenant_id; konflik product/model ditolak dan diaudit.
 - customer_model divalidasi untuk produk.
 - Laundry STANDARD_SUBSCRIPTION dan PERFUME_PARTNER_CREDIT tampil dengan alur hak yang berbeda.
 - Tenant lintas produk tidak otomatis digabung.
