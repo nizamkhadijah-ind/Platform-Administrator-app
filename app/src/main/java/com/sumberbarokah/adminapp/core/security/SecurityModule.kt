@@ -1,0 +1,157 @@
+package com.sumberbarokah.adminapp.core.security
+
+import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
+import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
+import com.sumberbarokah.adminapp.domain.service.AuditService
+import com.sumberbarokah.adminapp.domain.service.TransactionRunner
+import com.sumberbarokah.adminapp.domain.usecase.security.BootstrapAdministratorUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ChangeAdministratorPinUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningPublicKeyUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.GenerateSigningKeyUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.GetAdministratorSetupStateUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ManageSigningKeyLifecycleUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ObserveSigningKeysUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
+import com.sumberbarokah.adminapp.domain.usecase.security.UnlockAdministratorUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.VerifyReauthenticationUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.VerifyRootAuthorizationUseCase
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+/**
+ * Binding Hilt untuk komponen keamanan T04.
+ * Hanya mengikat `AndroidKeystoreSigningService` dan `PendingContractRootAuthorizationVerifier`
+ * pada source main — tidak ada debug/fake signing key.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class SecurityModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindSigningService(impl: AndroidKeystoreSigningService): SigningService
+
+    @Binds
+    @Singleton
+    abstract fun bindRootAuthorizationVerifier(
+        impl: PendingContractRootAuthorizationVerifier,
+    ): RootAuthorizationVerifier
+
+    companion object {
+        @Provides
+        @Singleton
+        fun providePinSecurityPolicy(): PinSecurityPolicy = PinSecurityPolicy()
+
+        @Provides
+        fun provideGetAdministratorSetupStateUseCase(
+            securityStateRepository: AdminSecurityStateRepository,
+            signingKeyRepository: SigningKeyRepository,
+        ): GetAdministratorSetupStateUseCase = GetAdministratorSetupStateUseCase(
+            securityStateRepository = securityStateRepository,
+            signingKeyRepository = signingKeyRepository,
+        )
+
+        @Provides
+        fun provideObserveSigningKeysUseCase(
+            signingKeyRepository: SigningKeyRepository,
+        ): ObserveSigningKeysUseCase = ObserveSigningKeysUseCase(signingKeyRepository)
+
+        @Provides
+        fun provideBootstrapAdministratorUseCase(
+            securityStateRepository: AdminSecurityStateRepository,
+            signingKeyRepository: SigningKeyRepository,
+            signingService: SigningService,
+            auditService: AuditService,
+            pinSecurityPolicy: PinSecurityPolicy,
+        ): BootstrapAdministratorUseCase = BootstrapAdministratorUseCase(
+            securityStateRepository = securityStateRepository,
+            signingKeyRepository = signingKeyRepository,
+            signingService = signingService,
+            auditService = auditService,
+            pinSecurityPolicy = pinSecurityPolicy,
+        )
+
+        @Provides
+        fun provideUnlockAdministratorUseCase(
+            securityStateRepository: AdminSecurityStateRepository,
+            auditService: AuditService,
+            transactionRunner: TransactionRunner,
+            pinSecurityPolicy: PinSecurityPolicy,
+        ): UnlockAdministratorUseCase = UnlockAdministratorUseCase(
+            securityStateRepository = securityStateRepository,
+            auditService = auditService,
+            transactionRunner = transactionRunner,
+            pinSecurityPolicy = pinSecurityPolicy,
+        )
+
+        @Provides
+        fun provideVerifyReauthenticationUseCase(
+            unlockAdministratorUseCase: UnlockAdministratorUseCase,
+            pinSecurityPolicy: PinSecurityPolicy,
+        ): VerifyReauthenticationUseCase = VerifyReauthenticationUseCase(
+            unlockAdministratorUseCase = unlockAdministratorUseCase,
+            pinSecurityPolicy = pinSecurityPolicy,
+        )
+
+        @Provides
+        fun provideChangeAdministratorPinUseCase(
+            securityStateRepository: AdminSecurityStateRepository,
+            unlockAdministratorUseCase: UnlockAdministratorUseCase,
+            auditService: AuditService,
+            pinSecurityPolicy: PinSecurityPolicy,
+        ): ChangeAdministratorPinUseCase = ChangeAdministratorPinUseCase(
+            securityStateRepository = securityStateRepository,
+            unlockAdministratorUseCase = unlockAdministratorUseCase,
+            auditService = auditService,
+            pinSecurityPolicy = pinSecurityPolicy,
+        )
+
+        @Provides
+        fun provideGenerateSigningKeyUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            signingService: SigningService,
+            auditService: AuditService,
+        ): GenerateSigningKeyUseCase = GenerateSigningKeyUseCase(
+            signingKeyRepository = signingKeyRepository,
+            signingService = signingService,
+            auditService = auditService,
+        )
+
+        @Provides
+        fun provideManageSigningKeyLifecycleUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            securityStateRepository: AdminSecurityStateRepository,
+            signingService: SigningService,
+            auditService: AuditService,
+        ): ManageSigningKeyLifecycleUseCase = ManageSigningKeyLifecycleUseCase(
+            signingKeyRepository = signingKeyRepository,
+            securityStateRepository = securityStateRepository,
+            signingService = signingService,
+            auditService = auditService,
+        )
+
+        @Provides
+        fun provideExportSigningPublicKeyUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            signingService: SigningService,
+            auditService: AuditService,
+        ): ExportSigningPublicKeyUseCase = ExportSigningPublicKeyUseCase(
+            signingKeyRepository = signingKeyRepository,
+            signingService = signingService,
+            auditService = auditService,
+        )
+
+        @Provides
+        fun provideVerifyRootAuthorizationUseCase(
+            signingService: SigningService,
+            auditService: AuditService,
+        ): VerifyRootAuthorizationUseCase = VerifyRootAuthorizationUseCase(
+            signingService = signingService,
+            auditService = auditService,
+        )
+    }
+}

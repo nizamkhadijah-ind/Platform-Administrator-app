@@ -2,6 +2,7 @@ package com.sumberbarokah.adminapp
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,27 +22,27 @@ class MainActivitySmokeTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun mainActivity_rendersFoundationRootOfflineStatusAndIdentity() {
+    fun mainActivity_launchesIntoFirstRunBootstrapSecurityGateWithOfficialIdentity() {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals("com.sumberbarokah.adminapp", appContext.packageName)
         assertEquals("com.sumberbarokah.adminapp", BuildConfig.APPLICATION_ID)
         assertTrue(appContext.getString(R.string.app_name).isNotBlank())
 
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodes(hasTestTag("bootstrap_screen_scaffold"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("foundation_root_scaffold").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("foundation_top_title")
+        composeTestRule.onNodeWithTag("bootstrap_screen_scaffold").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bootstrap_title")
             .assertIsDisplayed()
-            .assertTextEquals(appContext.getString(R.string.app_full_title))
-        composeTestRule.onNodeWithTag("offline_status_badge").assertIsDisplayed()
-        composeTestRule.onNodeWithText(appContext.getString(R.string.foundation_badge_offline))
+            .assertTextEquals(appContext.getString(R.string.security_bootstrap_title))
+        composeTestRule.onNodeWithTag("bootstrap_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appContext.getString(R.string.security_bootstrap_badge))
             .assertIsDisplayed()
-        composeTestRule.onNodeWithTag("foundation_status_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("foundation_card_title")
-            .assertIsDisplayed()
-            .assertTextEquals(appContext.getString(R.string.foundation_card_title))
-        composeTestRule.onNodeWithTag("foundation_application_id")
-            .assertIsDisplayed()
-            .assertTextEquals("com.sumberbarokah.adminapp")
+        composeTestRule.onNodeWithTag("bootstrap_pin_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bootstrap_pin_confirm_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("bootstrap_submit_button").assertIsDisplayed()
     }
 }

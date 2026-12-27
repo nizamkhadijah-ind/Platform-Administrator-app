@@ -20,11 +20,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -49,6 +51,8 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 fun FoundationRootScreen(
     appInfo: AppFoundationInfo,
     modifier: Modifier = Modifier,
+    onOpenSecuritySettings: (() -> Unit)? = null,
+    onLockApp: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -75,6 +79,30 @@ fun FoundationRootScreen(
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.testTag("foundation_top_title"),
                         )
+                    }
+                },
+                actions = {
+                    if (onOpenSecuritySettings != null) {
+                        IconButton(
+                            onClick = onOpenSecuritySettings,
+                            modifier = Modifier.testTag("open_security_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = stringResource(id = R.string.cd_open_security_settings),
+                            )
+                        }
+                    }
+                    if (onLockApp != null) {
+                        IconButton(
+                            onClick = onLockApp,
+                            modifier = Modifier.testTag("top_bar_lock_app_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = stringResource(id = R.string.cd_lock_app_now),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

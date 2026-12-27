@@ -39,6 +39,37 @@ class AdminSecurityStateRepositoryImpl @Inject constructor(
             adminSecurityStateDao.insert(state.toEntity())
         }
 
+    override suspend fun update(state: AdminSecurityState): DomainResult<Unit> =
+        runStorageOperation("memperbarui status keamanan administrator") {
+            if (state.id != AdminSecurityState.SINGLETON_ID) {
+                return DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.VALIDATION_ERROR,
+                        "admin_security_state hanya mengizinkan singleton row id = 1.",
+                        "id",
+                    ),
+                )
+            }
+            if (state.failedAttempts < 0) {
+                return DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.VALIDATION_ERROR,
+                        "failed_attempts tidak boleh negatif.",
+                        "failedAttempts",
+                    ),
+                )
+            }
+            val updatedRows = adminSecurityStateDao.update(state.toEntity())
+            if (updatedRows == 0) {
+                return DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.NOT_FOUND,
+                        "Status keamanan administrator belum diinisialisasi.",
+                    ),
+                )
+            }
+        }
+
     override suspend fun getSingleton(): DomainResult<AdminSecurityState?> =
         runStorageOperation("membaca status keamanan administrator") {
             adminSecurityStateDao.getById(AdminSecurityState.SINGLETON_ID)?.toDomain()
