@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -19,8 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +56,7 @@ fun FoundationRootScreen(
     modifier: Modifier = Modifier,
     onOpenSecuritySettings: (() -> Unit)? = null,
     onLockApp: (() -> Unit)? = null,
+    onOpenProducts: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -232,6 +236,26 @@ fun FoundationRootScreen(
                                 modifier = Modifier.padding(12.dp),
                             )
                         }
+                    }
+                }
+
+                if (onOpenProducts != null) {
+                    Button(
+                        onClick = onOpenProducts,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_products_registry_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Inventory2,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.products_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
                     }
                 }
             }

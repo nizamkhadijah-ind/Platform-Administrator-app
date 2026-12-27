@@ -20,6 +20,24 @@ data class Product(
     val updatedAt: Long,
 )
 
+data class ProductRelatedCounts(
+    val tenantsCount: Int = 0,
+    val devicesCount: Int = 0,
+    val plansCount: Int = 0,
+    val subscriptionsCount: Int = 0,
+    val paymentsCount: Int = 0,
+    val licenseRecordsCount: Int = 0,
+    val issuanceRequestsCount: Int = 0,
+    val creditLotsCount: Int = 0,
+) {
+    val totalCount: Int
+        get() = tenantsCount + devicesCount + plansCount + subscriptionsCount +
+            paymentsCount + licenseRecordsCount + issuanceRequestsCount + creditLotsCount
+
+    val hasRelatedHistory: Boolean
+        get() = totalCount > 0
+}
+
 data class Tenant(
     val id: String,
     val tenantId: String,
