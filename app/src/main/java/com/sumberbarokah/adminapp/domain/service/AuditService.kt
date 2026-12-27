@@ -9,6 +9,7 @@ import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.repository.AuditRepository
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditDigestCalculator
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditMetadataValidator
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 /**
@@ -70,6 +71,8 @@ class DefaultAuditService(
         val value = (mutationResult as DomainResult.Success).value
         val auditRequest = try {
             auditRequestBuilder(value)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             return@runInTransaction DomainResult.Failure(
                 DomainError(
