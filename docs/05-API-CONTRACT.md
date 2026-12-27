@@ -95,9 +95,10 @@ Error: NOT_FOUND, CONFLICT, PRODUCT_DISABLED, VALIDATION_ERROR.
 
 ### 3.2 Tenant Registry
 
-**CreateTenant**
+**CreateOrResolveTenantFromProductRequest**
 Request:
 - productId
+- tenantId — UUID stabil yang dibuat aplikasi produk (POS/Zamira), bukan dibuat Admin App.
 - customerModel
 - displayName
 - ownerName?
@@ -105,15 +106,26 @@ Request:
 - email?
 - businessReference?
 - notes?
+- validatedRequestId — referensi QR Request yang sudah lolos parser, expiry, challenge, dan replay validation.
 
-Response: tenantId, productId, customerModel, status, createdAt.
+Response:
+- centralBusinessId — UUID primary key record tenant di database Admin App.
+- tenantId — nilai yang sama persis dengan tenantId dari aplikasi produk.
+- productId
+- customerModel
+- status
+- createdAt
 
-Validasi:
-- product terdaftar dan aktif.
-- customerModel valid untuk produk.
-- Laundry: STANDARD_SUBSCRIPTION atau PERFUME_PARTNER_CREDIT.
-- Tenant ID dibuat Admin App; tidak boleh dikirim bebas oleh UI.
+Validasi dan aturan:
+- Hanya dapat dipanggil dari alur QR Request produk yang tervalidasi; UI tidak boleh mengetik, membuat, atau mengganti tenantId secara bebas.
+- tenantId harus UUID valid dan diperlakukan sebagai identitas tenant milik aplikasi produk.
+- Admin App membuat centralBusinessId internal sendiri; centralBusinessId tidak menggantikan tenantId produk.
+- Jika pasangan productId + tenantId sudah ada, lakukan resolve secara idempotent; jangan membuat record duplikat.
+- Jika tenantId sudah terdaftar dengan productId atau customerModel yang berbeda, tolak sebagai CONFLICT dan catat audit.
+- Product harus terdaftar, aktif, dan adapter integrasinya siap untuk jenis operasi yang diminta.
+- customerModel harus valid untuk produk. Laundry: STANDARD_SUBSCRIPTION atau PERFUME_PARTNER_CREDIT.
 - Model pelanggan tidak boleh diubah diam-diam setelah ada subscription/credit/issuance. Perubahan memerlukan proses migrasi eksplisit.
+- Admin App tidak boleh mengarang tenantId baru ketika menerima QR Request.
 
 ### 3.3 Device Registry
 
@@ -313,6 +325,10 @@ Ini hanya struktur konseptual. Prefix, delimiter, JSON/CBOR, Base64URL, ukuran m
 ### 4.2 POS Parfum
 
 Baseline POS:
+- Aplikasi POS membuat tenant UUID lokal yang stabil saat registrasi usaha; nilai ini menjadi tenant_id pada seluruh QR Request berikutnya.
+- Admin App menerima tenant_id tersebut sebagai identitas tenant dari aplikasi produk; Admin App tidak membuat tenant_id pengganti.
+- Admin App menyimpan UUID record pusatnya sendiri sebagai centralBusinessId (primary key internal tenants.id), terpisah dari tenant_id produk.
+- QR Response harus mengikat dan mengembalikan tenant_id produk yang sama persis; centralBusinessId hanya untuk pemetaan administrasi dan tidak menggantikan tenant_id pada kontrak QR.
 - Request berisi challenge acak, request_id, product_id, tenant_id, device_id, jenis request, versi aplikasi/kontrak, metadata lisensi yang diperlukan.
 - Challenge maksimal 10 menit.
 - Response mengikat challenge, product_id, tenant_id, device_id, license_id, license_sequence, plan, entitlement, key_id, signature.
@@ -324,6 +340,9 @@ Batas: final byte format, canonical serialization, signature algorithm dan key r
 ### 4.3 Laundry Management
 
 - Product ID: LAUNDRY_MANAGEMENT.
+- Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
+- Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
+- QR Request/Response Laundry tetap belum tersedia dan adapter tetap DISABLED_PENDING_CONTRACT sampai kontrak byte-level dan implementasi kedua aplikasi diverifikasi.
 - QR Request/Response belum terbukti tersedia.
 - Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
 - Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
