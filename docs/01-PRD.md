@@ -337,7 +337,7 @@ Aturan:
 Product Registry → Tambah produk → Tetapkan product_id → Tetapkan adapter dan versi kontrak → Validasi konfigurasi → Aktifkan status integrasi jika siap.
 
 ### 10.2 Registrasi Tenant
-Pilih produk → Buat tenant → Tetapkan tenant_id → Simpan data usaha → Tenant terdaftar.
+Aplikasi produk membuat dan menyimpan tenant_id UUID yang stabil saat pemilik mendaftarkan usaha → aplikasi produk mengirim QR Request yang memuat product_id + tenant_id → Admin App memvalidasi request lalu membuat/resolve record tenant pusat dengan centralBusinessId internal → Admin App menyimpan pemetaan tenant_id produk ke centralBusinessId. Admin App tidak membuat atau mengganti tenant_id milik aplikasi produk.
 
 ### 10.3 Aktivasi Perangkat melalui QR
 Aplikasi produk membuat QR Request → Admin memindai → Adapter memvalidasi → Admin memeriksa tenant/perangkat dan kebijakan → Admin mengotorisasi → QR Response ditandatangani → Aplikasi produk memindai dan memverifikasi response.
