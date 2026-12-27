@@ -49,12 +49,12 @@ Seed awal:
 
 ### 2.2 tenants
 
-Tenant selalu milik satu produk.
+Tenant selalu milik satu produk. Identitas tenant_id berasal dari aplikasi produk; id adalah primary key internal Admin App (centralBusinessId).
 
 | Kolom | Tipe | Aturan |
 |---|---|---|
-| id | TEXT | PK UUID |
-| tenant_id | TEXT | NOT NULL UNIQUE |
+| id | TEXT | PK UUID; centralBusinessId untuk pemetaan lintas aplikasi |
+| tenant_id | TEXT | NOT NULL UNIQUE; UUID stabil yang dibuat aplikasi produk, tidak dibuat ulang oleh Admin App |
 | product_id | TEXT | NOT NULL FK products.product_id |
 | customer_model | TEXT | NOT NULL: STANDARD_SUBSCRIPTION / PERFUME_PARTNER_CREDIT / NOT_APPLICABLE |
 | display_name | TEXT | NOT NULL |
@@ -68,6 +68,7 @@ Tenant selalu milik satu produk.
 | updated_at | INTEGER | NOT NULL |
 
 Index: (product_id, status), display_name. Tenant lintas produk tidak otomatis digabung walaupun pemilik sama.
+Aturan integrasi: CreateOrResolveTenantFromProductRequest mengisi tenant_id persis dari QR Request yang tervalidasi dan mengembalikan id sebagai centralBusinessId. Unique constraint tenant_id mencegah duplikasi; resolve wajib memeriksa product_id dan customer_model agar ID yang sama tidak terikat pada identitas/model berbeda.
 
 ### 2.3 devices
 
