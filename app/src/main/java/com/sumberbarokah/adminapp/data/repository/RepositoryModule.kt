@@ -12,8 +12,12 @@ import com.sumberbarokah.adminapp.domain.repository.ProductRepository
 import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
 import com.sumberbarokah.adminapp.domain.repository.SubscriptionRepository
 import com.sumberbarokah.adminapp.domain.repository.TenantRepository
+import com.sumberbarokah.adminapp.domain.service.AuditService
+import com.sumberbarokah.adminapp.domain.service.DefaultAuditService
+import com.sumberbarokah.adminapp.domain.service.TransactionRunner
 import dagger.Binds
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
@@ -71,4 +75,20 @@ abstract class RepositoryModule {
     abstract fun bindAdminSecurityStateRepository(
         impl: AdminSecurityStateRepositoryImpl,
     ): AdminSecurityStateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRunner(impl: RoomTransactionRunner): TransactionRunner
+
+    companion object {
+        @Provides
+        @Singleton
+        fun provideAuditService(
+            auditRepository: AuditRepository,
+            transactionRunner: TransactionRunner,
+        ): AuditService = DefaultAuditService(
+            auditRepository = auditRepository,
+            transactionRunner = transactionRunner,
+        )
+    }
 }
