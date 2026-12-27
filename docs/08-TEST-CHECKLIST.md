@@ -222,7 +222,8 @@
 
 ### E2E-01 — Registrasi Produk dan Tenant
 - [ ] Seed/registrasi POS_PARFUM tersedia.
-- [ ] Buat tenant POS dan simpan.
+- [ ] Buat tenant dari aplikasi POS (tenant_id dibuat dan disimpan oleh POS), lalu tampilkan QR Request untuk registrasi/aktivasi.
+- [ ] Scan QR Request tersebut di Admin App; pastikan Admin App membuat/resolve centralBusinessId dan mempertahankan tenant_id POS tanpa perubahan.
 - [ ] Buat tenant Laundry model STANDARD_SUBSCRIPTION.
 - [ ] Buat tenant Laundry model PERFUME_PARTNER_CREDIT.
 - [ ] Pastikan setiap tenant terisolasi menurut product_id dan customer_model.
