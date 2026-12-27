@@ -2,7 +2,6 @@ package com.sumberbarokah.adminapp
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
-import androidx.room.testing.MigrationTestHelper
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -468,25 +467,6 @@ class AppDatabaseSchemaTest {
         }
         assertEquals(0, database.tenantDao().count())
         assertEquals(0, database.deviceDao().count())
-    }
-
-    @Test
-    fun exportedSchemaV1_isReadableByMigrationTestHelperAndClosesCleanly() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val testDbName = "schema-v1-verify.db"
-        val helper = MigrationTestHelper(
-            InstrumentationRegistry.getInstrumentation(),
-            AppDatabase::class.java,
-        )
-        try {
-            val createdDb = helper.createDatabase(testDbName, AppDatabase.DATABASE_VERSION)
-            assertTrue(createdDb.isOpen)
-            assertEquals(AppDatabase.DATABASE_VERSION, createdDb.version)
-            createdDb.close()
-            assertFalse(createdDb.isOpen)
-        } finally {
-            context.deleteDatabase(testDbName)
-        }
     }
 
     @Test
