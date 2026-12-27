@@ -354,7 +354,7 @@ Batas implementasi: format wire POS dan algoritme verifikasi response telah teri
 
 **Kontrak QR Request Laundry yang disepakati:**
 - Envelope: `SBQR-REQ|v1|<base64url-payload-tanpa-padding>`; ini khusus adapter Laundry dan tidak mengubah envelope POS `POSQR-REQ|v1|` yang tetap didukung.
-- Payload: ordered length-prefixed UTF-8 dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\\n`; panjang key/value dihitung dalam byte UTF-8.
+- Payload: ordered length-prefixed UTF-8 dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\n`; panjang key/value dihitung dalam byte UTF-8.
 - Urutan field wajib: `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
 - `request_id` UUID; `challenge_id` berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimal 600.000 ms.
 - QR Request tidak ditandatangani. Parser harus memperlakukan seluruh input sebagai untrusted dan memvalidasi batas ukuran, Base64URL ketat, UTF-8 valid, field/urutan/duplikasi, schema version, timestamp/expiry, challenge, product/tenant/device binding, replay, dan idempotency.
