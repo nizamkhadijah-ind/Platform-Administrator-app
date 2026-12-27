@@ -82,8 +82,10 @@
 - [ ] Status produk dan integration_status tidak tertukar.
 
 ### TC-06 — Tenant Registry (T06)
-- [ ] Tenant baru mendapat tenant_id otomatis dan unik.
-- [ ] Tenant terikat ke satu product_id.
+- [ ] QR Request POS memuat tenant_id UUID yang sebelumnya dibuat dan disimpan oleh aplikasi POS; Admin App mempertahankan nilai persis tanpa membuat/menggantinya.
+- [ ] Saat QR Request valid pertama kali diproses, Admin App membuat centralBusinessId internal dan menyimpan pemetaan ke pasangan product_id + tenant_id.
+- [ ] Request ulang dengan product_id + tenant_id yang sama me-resolve record tenant yang sama secara idempotent, tanpa membuat centralBusinessId atau tenant baru.
+- [ ] Tenant terikat ke satu product_id; tenant_id dari POS tidak tertukar atau digabung dengan tenant produk lain.
 - [ ] Form Laundry menawarkan STANDARD_SUBSCRIPTION dan PERFUME_PARTNER_CREDIT.
 - [ ] Model tidak valid untuk produk ditolak.
 - [ ] Tenant lintas produk tidak digabung otomatis.
