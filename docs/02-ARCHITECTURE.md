@@ -87,6 +87,12 @@ Adapter bertanggung jawab mengenali product_id/versi kontrak, memvalidasi strukt
 
 Shared License Core bertanggung jawab memvalidasi tenant/device/status/paket/pembayaran, menentukan otorisasi, mengelola idempotency dan sequence, meminta signing service, serta menyimpan issuance dan audit.
 
+Identitas tenant lintas aplikasi:
+- Aplikasi produk adalah penerbit tenant_id lokal yang stabil (UUID); Admin App tidak membuat atau mengganti tenant_id.
+- Admin App membuat primary key internal tenants.id sebagai centralBusinessId dan menyimpan tenant_id produk pada kolom tenant_id.
+- Adapter wajib mengembalikan tenant_id produk yang sama dalam QR Response; centralBusinessId hanya untuk pemetaan registry pusat.
+- Pembuatan/resolve tenant hanya boleh terjadi dari QR Request produk yang tervalidasi; tenant_id tidak boleh menjadi input bebas yang dapat diketik di UI.
+
 Status adapter:
 - POS_PARFUM: adapter pertama; wajib mengikuti kontrak POS yang diverifikasi.
 - LAUNDRY_MANAGEMENT: tercatat di Product Registry tetapi DISABLED_PENDING_CONTRACT. Tidak boleh menerbitkan QR sampai kontrak dan implementasi Laundry diverifikasi.
