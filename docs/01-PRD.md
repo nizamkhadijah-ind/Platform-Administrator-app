@@ -93,6 +93,8 @@ Aturan:
 - POS: docs/05-API-CONTRACT.md
 
 Kontrak QR POS yang sudah terdokumentasi:
+- Aplikasi POS membuat tenant UUID lokal yang stabil saat registrasi usaha; nilai tersebut dikirim sebagai tenant_id pada QR Request.
+- Admin App mempertahankan tenant_id dari POS dan membuat centralBusinessId internal terpisah untuk registry pusat; QR Response mengikat tenant_id POS yang sama.
 - QR Request memuat challenge acak, request_id, product_id, tenant_id, device_id, jenis permintaan, versi aplikasi/kontrak, dan metadata lisensi yang diperlukan.
 - Challenge berlaku maksimal 10 menit.
 - Request kedaluwarsa atau challenge yang sudah digunakan ditolak.
@@ -176,8 +178,12 @@ Fungsi:
 - Menangguhkan atau mengaktifkan tenant sesuai kebijakan.
 
 Aturan:
-- Tenant selalu terikat ke satu product_id.
-- Data tenant antarproduk terisolasi.
+- Tenant selalu terikat ke satu product_id dan identitas tenant_id berasal dari aplikasi produk.
+- Aplikasi produk membuat UUID tenant_id lokal yang stabil; Admin App tidak membuat atau mengganti tenant_id tersebut.
+- Admin App membuat centralBusinessId internal untuk record registry pusat. centralBusinessId dan tenant_id adalah dua identitas berbeda dan harus dipetakan secara eksplisit.
+- Data tenant antarproduk terisolasi; tenant_id tidak boleh dipindahkan ke product_id lain.
+- Tenant dibuat/di-resolve dari QR Request yang telah tervalidasi, bukan dari input tenant_id bebas pada UI.
+- Duplikasi product_id + tenant_id harus idempotent; konflik identitas/model pelanggan ditolak.
 - Perubahan identitas dan status administratif tercatat pada audit.
 
 ### 8.3 Device Registry
