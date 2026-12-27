@@ -352,6 +352,17 @@ Batas implementasi: format wire POS dan algoritme verifikasi response telah teri
 
 ### 4.3 Laundry Management
 
+**Kontrak QR Request Laundry yang disepakati:**
+- Envelope: `SBQR-REQ|v1|<base64url-payload-tanpa-padding>`; ini khusus adapter Laundry dan tidak mengubah envelope POS `POSQR-REQ|v1|` yang tetap didukung.
+- Payload: ordered length-prefixed UTF-8 dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\\n`; panjang key/value dihitung dalam byte UTF-8.
+- Urutan field wajib: `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
+- `request_id` UUID; `challenge_id` berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimal 600.000 ms.
+- QR Request tidak ditandatangani. Parser harus memperlakukan seluruh input sebagai untrusted dan memvalidasi batas ukuran, Base64URL ketat, UTF-8 valid, field/urutan/duplikasi, schema version, timestamp/expiry, challenge, product/tenant/device binding, replay, dan idempotency.
+- Zamira wajib menghasilkan QR bitmap dari wire string. Admin App wajib dapat memindai dan mem-parse envelope ini; adapter Laundry tetap nonaktif sampai implementasi dan test lintas aplikasi lulus.
+- QR Response Laundry wajib mengikat request/challenge, product, tenant, device, dan centralBusinessId sebagai signed claim; signature ECDSA P-256/SHA-256 diverifikasi sebelum Zamira menyimpan central_business_id atau mengubah registration status. Jangan menganggap canonicalization response selesai hanya dari kesamaan algoritme; byte canonical payload harus dikunci pada implementasi adapter kedua aplikasi.
+- Test wajib mencakup golden byte vectors, round-trip, malformed/oversized, invalid Base64URL/UTF-8, expired/future timestamp, duplicate fields, replay, tampered payload, binding mismatch, serta response signature/binding.
+
+
 - Product ID: LAUNDRY_MANAGEMENT.
 - Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
 - Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
