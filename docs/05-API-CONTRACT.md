@@ -342,6 +342,7 @@ Batas: final byte format, canonical serialization, signature algorithm dan key r
 - Product ID: LAUNDRY_MANAGEMENT.
 - Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
 - Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
+- Saat kontrak QR Laundry difinalkan, QR Response wajib membawa central_business_id sebagai claim yang ikut ditandatangani, sekaligus mengembalikan tenant_id produk tanpa perubahan. Zamira hanya menyimpan central_business_id setelah signature dan seluruh binding tervalidasi.
 - QR Request/Response Laundry belum tersedia dan adapter tetap DISABLED_PENDING_CONTRACT sampai kontrak byte-level serta implementasi kedua aplikasi diverifikasi.
 - Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
 - Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
