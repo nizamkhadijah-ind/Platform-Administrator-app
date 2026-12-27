@@ -334,7 +334,7 @@ Baseline POS:
 
 **Bukti implementasi POS yang telah diaudit (bukan asumsi format):**
 - Request wire saat ini: `POSQR-REQ|v1|<base64url-payload-tanpa-padding>`.
-- Payload UTF-8 memakai ordered length-prefixed fields dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\\n`; panjang dihitung dalam byte UTF-8, bukan jumlah karakter.
+- Payload UTF-8 memakai ordered length-prefixed fields dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\n`; panjang dihitung dalam byte UTF-8, bukan jumlah karakter.
 - Urutan field aktual: `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
 - `request_id` adalah UUID; challenge berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimum 600.000 ms.
 - Product ID POS aktual: `pos-parfum-refill`.
@@ -348,7 +348,7 @@ Baseline POS:
 - POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
 - Response idempotent; scan ulang tidak menggandakan masa aktif.
 
-Batas: final byte format, canonical serialization, signature algorithm dan key rotation belum disepakati. Implementasi adapter wajib mengacu kontrak aktual POS sebelum mengaktifkan signing produksi.
+Batas implementasi: format wire POS dan algoritme verifikasi response telah teridentifikasi dari source POS, tetapi parser/adapter POS pada Admin App belum diimplementasikan dan belum diuji lintas aplikasi. Key lifecycle, Root authorization, key rotation, serta kompatibilitas versi tetap harus diselesaikan sebelum signing produksi. Kontrak Laundry tetap terpisah dan belum final.
 
 ### 4.3 Laundry Management
 
@@ -378,7 +378,8 @@ Ketentuan:
 - Private key administrator berada di Android Keystore.
 - Root private key tetap offline.
 - Jika signing gagal, error SIGNING_UNAVAILABLE.
-- Algoritma, key curve/size, digest, canonicalization, certificate format, dan rotation protocol harus diputuskan bersama kontrak POS; belum final pada dokumen ini.
+- Untuk kompatibilitas dengan implementasi POS yang telah diaudit: response memakai canonical payload length-prefixed UTF-8 dan diverifikasi POS dengan ECDSA P-256 / `SHA256withECDSA`; adapter POS wajib mengikuti byte format aktual pada Bagian 4.2.
+- Key lifecycle, Root authorization, certificate format, dan rotation protocol tetap harus diselesaikan sebelum produksi. Algoritme/canonicalization untuk produk selain POS tidak boleh diasumsikan sama sebelum kontraknya disepakati.
 - Jangan membuat fallback unsigned response.
 
 ## 6. Error Contract
