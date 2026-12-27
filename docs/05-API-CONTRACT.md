@@ -331,6 +331,19 @@ Baseline POS:
 - QR Response harus mengikat dan mengembalikan tenant_id produk yang sama persis; centralBusinessId hanya untuk pemetaan administrasi dan tidak menggantikan tenant_id pada kontrak QR.
 - Request berisi challenge acak, request_id, product_id, tenant_id, device_id, jenis request, versi aplikasi/kontrak, metadata lisensi yang diperlukan.
 - Challenge maksimal 10 menit.
+
+**Bukti implementasi POS yang telah diaudit (bukan asumsi format):**
+- Request wire saat ini: `POSQR-REQ|v1|<base64url-payload-tanpa-padding>`.
+- Payload UTF-8 memakai ordered length-prefixed fields dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\\n`; panjang dihitung dalam byte UTF-8, bukan jumlah karakter.
+- Urutan field aktual: `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
+- `request_id` adalah UUID; challenge berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimum 600.000 ms.
+- Product ID POS aktual: `pos-parfum-refill`.
+- Request POS aktual TIDAK memiliki signature. Request adalah input tidak tepercaya; Admin wajib memvalidasi ukuran, versi, waktu, challenge, product/tenant/device binding, serta replay/idempotency. Signature ECDSA P-256/SHA-256 diterapkan pada QR Response, bukan request.
+- Source POS saat ini menggunakan length-prefixed UTF-8, bukan JSON/JCS, untuk serialisasi request dan response. Adapter POS wajib mengikuti implementasi aktual ini, bukan menebak format dari dokumen konseptual.
+- UI POS yang diaudit saat ini menampilkan dan menyalin teks payload; belum menghasilkan gambar QR di layar. Ini adalah gap UI, bukan perubahan wire payload.
+- Audit source POS belum menemukan test khusus untuk round-trip `encodeRequestToWire`; Admin parser tetap wajib memiliki test byte-level dan malformed-input sendiri.
+- Format POS tersebut tidak otomatis menjadi prefix/kontrak Laundry. Prefix dan envelope lintas produk untuk Zamira harus ditetapkan eksplisit sebelum adapter Laundry diaktifkan.
+
 - Response mengikat challenge, product_id, tenant_id, device_id, license_id, license_sequence, plan, entitlement, key_id, signature.
 - POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
 - Response idempotent; scan ulang tidak menggandakan masa aktif.
