@@ -348,7 +348,7 @@ Baseline POS:
 - POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
 - Response idempotent; scan ulang tidak menggandakan masa aktif.
 
-Batas implementasi: format wire POS dan algoritme verifikasi response telah teridentifikasi dari source POS, tetapi parser/adapter POS pada Admin App belum diimplementasikan dan belum diuji lintas aplikasi. Key lifecycle, Root authorization, key rotation, serta kompatibilitas versi tetap harus diselesaikan sebelum signing produksi. Kontrak Laundry tetap terpisah dan belum final.
+Batas implementasi: format wire POS dan algoritme verifikasi response telah teridentifikasi dari source POS, tetapi parser/adapter POS pada Admin App belum diimplementasikan dan belum diuji lintas aplikasi. Key lifecycle, Root authorization, key rotation, serta kompatibilitas versi tetap harus diselesaikan sebelum signing produksi. Kontrak QR Request Laundry kini ditetapkan pada Bagian 4.3; canonical payload dan binding QR Response Laundry tetap harus dikunci sebelum adapter produksi diaktifkan.
 
 ### 4.3 Laundry Management
 
@@ -366,8 +366,8 @@ Batas implementasi: format wire POS dan algoritme verifikasi response telah teri
 - Product ID: LAUNDRY_MANAGEMENT.
 - Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
 - Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
-- Saat kontrak QR Laundry difinalkan, QR Response wajib membawa central_business_id sebagai claim yang ikut ditandatangani, sekaligus mengembalikan tenant_id produk tanpa perubahan. Zamira hanya menyimpan central_business_id setelah signature dan seluruh binding tervalidasi.
-- QR Request/Response Laundry belum tersedia dan adapter tetap DISABLED_PENDING_CONTRACT sampai kontrak byte-level serta implementasi kedua aplikasi diverifikasi.
+- Saat kontrak QR Response difinalkan, QR Response wajib membawa central_business_id sebagai claim yang ikut ditandatangani, sekaligus mengembalikan tenant_id produk tanpa perubahan. Zamira hanya menyimpan central_business_id setelah signature dan seluruh binding tervalidasi.
+- Implementasi QR Request/Response Laundry belum tersedia; adapter tetap DISABLED_PENDING_CONTRACT sampai parser/generator, kontrak byte-level response, dan test lintas aplikasi diverifikasi.
 - Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
 - Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
 - Integrasi dilakukan setelah Admin App selesai dibangun dan kontrak/aplikasi Laundry tersedia serta diverifikasi.
