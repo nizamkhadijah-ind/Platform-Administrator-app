@@ -1,0 +1,58 @@
+package com.sumberbarokah.adminapp.domain.model
+
+data class LicenseRecord(
+    val id: String,
+    val licenseId: String,
+    val productId: String,
+    val tenantId: String,
+    val deviceIdRef: String,
+    val subscriptionIdRef: String?,
+    val planIdRef: String?,
+    val licenseSequence: Long,
+    val status: LicenseStatus,
+    val issuedAt: Long,
+    val validFrom: Long,
+    val validUntil: Long,
+    val entitlementSnapshotJson: String,
+    val contractVersion: String,
+    val schemaVersion: Int,
+    val keyId: String,
+    val payloadDigest: String,
+    val signature: String,
+    val createdAt: Long,
+)
+
+data class IssuanceRequest(
+    val id: String,
+    val requestId: String,
+    val productId: String,
+    val tenantId: String,
+    val deviceId: String,
+    val challengeDigest: String,
+    val requestDigest: String,
+    val contractVersion: String,
+    val receivedAt: Long,
+    val expiresAt: Long,
+    val status: IssuanceRequestStatus,
+    val rejectionCode: String?,
+    val licenseRecordId: String?,
+    val responseDigest: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+data class SigningKey(
+    val id: String,
+    val keyId: String,
+    val keyRole: SigningKeyRole,
+    val algorithm: String?,
+    val publicKeyPem: String?,
+    val publicKeyFingerprint: String?,
+    val keystoreAlias: String?,
+    val status: SigningKeyStatus,
+    val validFrom: Long?,
+    val validUntil: Long?,
+    val rootCertificate: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)

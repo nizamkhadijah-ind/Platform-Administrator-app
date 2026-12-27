@@ -1,0 +1,65 @@
+package com.sumberbarokah.adminapp.domain.model
+
+object PlatformProductIds {
+    const val POS_PARFUM = "POS_PARFUM"
+    const val LAUNDRY_MANAGEMENT = "LAUNDRY_MANAGEMENT"
+}
+
+data class Product(
+    val id: String,
+    val productId: String,
+    val name: String,
+    val applicationId: String?,
+    val androidNamespace: String?,
+    val currentContractVersion: String,
+    val adapterKey: String,
+    val integrationStatus: IntegrationStatus,
+    val status: ProductStatus,
+    val metadataJson: String = "{}",
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+data class Tenant(
+    val id: String,
+    val tenantId: String,
+    val productId: String,
+    val customerModel: CustomerModel,
+    val displayName: String,
+    val ownerName: String?,
+    val contactPhone: String?,
+    val email: String?,
+    val businessReference: String?,
+    val status: TenantStatus,
+    val notes: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+data class Device(
+    val id: String,
+    val deviceId: String,
+    val productId: String,
+    val tenantId: String,
+    val deviceLabel: String?,
+    val appVersion: String?,
+    val contractVersion: String?,
+    val status: DeviceStatus,
+    val firstSeenAt: Long?,
+    val authorizedAt: Long?,
+    val revokedAt: Long?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+data class DeviceBindingHistory(
+    val id: String,
+    val deviceIdRef: String,
+    val relatedDeviceIdRef: String?,
+    val action: DeviceBindingAction,
+    val previousStatus: DeviceStatus?,
+    val newStatus: DeviceStatus,
+    val reason: String,
+    val occurredAt: Long,
+    val auditId: String?,
+)
