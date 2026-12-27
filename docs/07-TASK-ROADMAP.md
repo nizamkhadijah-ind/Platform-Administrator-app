@@ -128,7 +128,9 @@
 - `data/local/dao/TenantDao.kt`
 - `data/repository/TenantRepositoryImpl.kt`
 **Acceptance Criteria:**
-- Create/list/detail/update status tenant tersedia.
+- List/detail/update status tenant tersedia.
+- Repository dan use case CreateOrResolveTenantFromProductRequest disiapkan dengan input domain tervalidasi; tenant_id tidak pernah dibuat atau diketik bebas oleh Admin App.
+- Pada T06, entry point create/resolve belum diekspos sebagai form UI dan hanya boleh dipanggil oleh alur QR setelah parser/validator tersedia pada T12.
 - Perubahan status/identitas tenant dicatat pada audit dengan before/after yang aman.
 - Tenant selalu terkait satu product_id.
 - tenant_id berasal dari aplikasi produk (POS/Zamira), berupa UUID stabil; Admin App tidak membuat atau mengganti nilai tersebut.
