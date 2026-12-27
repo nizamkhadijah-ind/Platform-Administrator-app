@@ -2,6 +2,7 @@ package com.sumberbarokah.adminapp
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -100,7 +101,9 @@ class AppDatabaseSchemaTest {
 
     @After
     fun tearDown() {
-        database.close()
+        if (::database.isInitialized && database.isOpen) {
+            database.close()
+        }
     }
 
     @Test
@@ -284,6 +287,43 @@ class AppDatabaseSchemaTest {
                 sampleAdminSecurityState(id = 1, activeSigningKeyId = "MISSING_KEY"),
             )
         }
+
+        // Verify optional FK columns also reject orphan references when non-null.
+        val tenant = sampleTenant(id = "fk-t1", tenantId = "FK-TENANT-1", productId = "POS_PARFUM")
+        val device = sampleDevice(id = "fk-d1", deviceId = "FK-DEV-1", productId = "POS_PARFUM", tenantId = "FK-TENANT-1")
+        database.tenantDao().insert(tenant)
+        database.deviceDao().insert(device)
+
+        assertConstraintFailure {
+            database.deviceBindingHistoryDao().insert(
+                sampleBindingHistory(deviceIdRef = "fk-d1").copy(relatedDeviceIdRef = "MISSING_DEVICE"),
+            )
+        }
+        assertConstraintFailure {
+            database.deviceBindingHistoryDao().insert(
+                sampleBindingHistory(deviceIdRef = "fk-d1").copy(auditId = "MISSING_AUDIT"),
+            )
+        }
+        assertConstraintFailure {
+            database.licenseRecordDao().insert(
+                sampleLicense(tenantId = "FK-TENANT-1", deviceIdRef = "fk-d1", subscriptionIdRef = "MISSING_SUB"),
+            )
+        }
+        assertConstraintFailure {
+            database.licenseRecordDao().insert(
+                sampleLicense(tenantId = "FK-TENANT-1", deviceIdRef = "fk-d1", planIdRef = "MISSING_PLAN"),
+            )
+        }
+        assertConstraintFailure {
+            database.issuanceRequestDao().insert(
+                sampleIssuanceRequest(tenantId = "FK-TENANT-1").copy(licenseRecordId = "MISSING_LICENSE"),
+            )
+        }
+        assertConstraintFailure {
+            database.creditLotDao().insert(
+                sampleCreditLot(tenantId = "FK-TENANT-1").copy(sourcePaymentIdRef = "MISSING_PAYMENT"),
+            )
+        }
     }
 
     @Test
@@ -428,6 +468,36 @@ class AppDatabaseSchemaTest {
         }
         assertEquals(0, database.tenantDao().count())
         assertEquals(0, database.deviceDao().count())
+    }
+
+    @Test
+    fun exportedSchemaV1_isReadableByMigrationTestHelperAndClosesCleanly() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val testDbName = "schema-v1-verify.db"
+        val helper = MigrationTestHelper(
+            InstrumentationRegistry.getInstrumentation(),
+            AppDatabase::class.java,
+        )
+        try {
+            val createdDb = helper.createDatabase(testDbName, AppDatabase.DATABASE_VERSION)
+            assertTrue(createdDb.isOpen)
+            assertEquals(AppDatabase.DATABASE_VERSION, createdDb.version)
+            createdDb.close()
+            assertFalse(createdDb.isOpen)
+        } finally {
+            context.deleteDatabase(testDbName)
+        }
+    }
+
+    @Test
+    fun database_closesCleanlyWithoutLeavingOpenConnection() {
+        assertTrue(database.isOpen)
+        assertTrue(sqliteDb.isOpen)
+
+        database.close()
+
+        assertFalse(database.isOpen)
+        assertFalse(sqliteDb.isOpen)
     }
 
     private suspend fun assertConstraintFailure(block: suspend () -> Unit) {
