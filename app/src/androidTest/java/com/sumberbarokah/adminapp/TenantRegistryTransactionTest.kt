@@ -11,8 +11,6 @@ import com.sumberbarokah.adminapp.data.local.entity.IntegrationStatus as DbInteg
 import com.sumberbarokah.adminapp.data.local.entity.PlanEntity
 import com.sumberbarokah.adminapp.data.local.entity.PlanStatus
 import com.sumberbarokah.adminapp.data.local.entity.PlanType
-import com.sumberbarokah.adminapp.data.local.entity.ProductEntity
-import com.sumberbarokah.adminapp.data.local.entity.ProductStatus as DbProductStatus
 import com.sumberbarokah.adminapp.data.local.entity.SubscriptionEntity
 import com.sumberbarokah.adminapp.data.local.entity.SubscriptionSource
 import com.sumberbarokah.adminapp.data.local.entity.SubscriptionStatus
@@ -91,9 +89,13 @@ class TenantRegistryTransactionTest {
         val changeModel = ChangeTenantCustomerModelUseCase(tenantRepo, auditService)
 
         // Pastikan produk seed resmi tetap DISABLED_PENDING_CONTRACT dan menolak registrasi QR.
-        assertEquals(2, productRepo.count().getOrNull())
-        val seededPos = productRepo.getByProductId(PlatformProductIds.POS_PARFUM).getOrNull()!!
-        val seededLaundry = productRepo.getByProductId(PlatformProductIds.LAUNDRY_MANAGEMENT).getOrNull()!!
+        assertEquals(2, requireSuccess("productRepo.count()", productRepo.count()))
+        val seededPos = requireNotNull(requireSuccess("get POS_PARFUM", productRepo.getByProductId(PlatformProductIds.POS_PARFUM))) {
+            "Seeded POS_PARFUM must exist"
+        }
+        val seededLaundry = requireNotNull(requireSuccess("get LAUNDRY_MANAGEMENT", productRepo.getByProductId(PlatformProductIds.LAUNDRY_MANAGEMENT))) {
+            "Seeded LAUNDRY_MANAGEMENT must exist"
+        }
         assertEquals(IntegrationStatus.DISABLED_PENDING_CONTRACT, seededPos.integrationStatus)
         assertEquals(IntegrationStatus.DISABLED_PENDING_CONTRACT, seededLaundry.integrationStatus)
 
@@ -106,98 +108,88 @@ class TenantRegistryTransactionTest {
                 validatedRequestId = "req-seed-blocked",
             ),
         )
-        assertTrue(blockedSeedAttempt is DomainResult.Failure)
-        assertEquals(DomainErrorCode.ADAPTER_UNAVAILABLE, blockedSeedAttempt.errorOrNull()?.code)
+        assertFailureCode("blockedSeedAttempt LAUNDRY_MANAGEMENT", blockedSeedAttempt, DomainErrorCode.ADAPTER_UNAVAILABLE)
 
-        // Seed produk uji ENABLED khusus di database in-memory test ini (tidak mengubah DatabaseSeeder).
-        database.productDao().insert(
-            ProductEntity(
-                id = "t06-test-pos-id",
-                productId = "POS_PARFUM_TEST",
-                name = "POS Test Enabled",
-                applicationId = null,
-                androidNamespace = null,
-                currentContractVersion = "v1-test",
-                adapterKey = "pos_test",
-                integrationStatus = DbIntegrationStatus.ENABLED,
-                status = DbProductStatus.ACTIVE,
-                createdAt = 1_000L,
-                updatedAt = 1_000L,
-            ),
-        )
-        database.productDao().insert(
-            ProductEntity(
-                id = "t06-test-laundry-id",
-                productId = "LAUNDRY_TEST",
-                name = "Laundry Test Enabled",
-                applicationId = null,
-                androidNamespace = null,
-                currentContractVersion = "v1-test",
-                adapterKey = "laundry_test",
-                integrationStatus = DbIntegrationStatus.ENABLED,
-                status = DbProductStatus.ACTIVE,
-                createdAt = 1_000L,
-                updatedAt = 1_000L,
-            ),
-        )
+        // Khusus fixture database in-memory test ini saja (tanpa mengubah DatabaseSeeder maupun menambah duplikat product_id),
+        // perbarui status integrasi record resmi menjadi ENABLED agar alur domain dapat diuji penuh.
+        val posEntity = requireNotNull(database.productDao().getByProductId(PlatformProductIds.POS_PARFUM)) {
+            "POS_PARFUM entity missing from in-memory DB"
+        }
+        val laundryEntity = requireNotNull(database.productDao().getByProductId(PlatformProductIds.LAUNDRY_MANAGEMENT)) {
+            "LAUNDRY_MANAGEMENT entity missing from in-memory DB"
+        }
+        assertEquals(1, database.productDao().update(posEntity.copy(integrationStatus = DbIntegrationStatus.ENABLED)))
+        assertEquals(1, database.productDao().update(laundryEntity.copy(integrationStatus = DbIntegrationStatus.ENABLED)))
+        assertEquals(2, requireSuccess("productRepo.count() after fixture update", productRepo.count()))
 
         // Insert tenant baru + verifikasi pemisahan centralBusinessId vs tenant_id + idempotent retry.
         val tenantUuid = "20000000-0000-4000-8000-000000000002"
-        val created = createOrResolve(
-            CreateOrResolveTenantFromProductRequest(
-                productId = POS_PARFUM_TEST_KEY,
-                tenantId = tenantUuid,
-                customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
-                displayName = "Tenant SQLite",
-                validatedRequestId = "req-sqlite-1",
+        val first = requireSuccess(
+            "create POS_PARFUM tenant",
+            createOrResolve(
+                CreateOrResolveTenantFromProductRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = tenantUuid,
+                    customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
+                    displayName = "Tenant SQLite",
+                    validatedRequestId = "req-sqlite-1",
+                ),
             ),
         )
-        assertTrue(created is DomainResult.Success)
-        val first = created.getOrNull()!!
         assertNotEquals(first.tenantId, first.centralBusinessId)
 
-        val retry = createOrResolve(
-            CreateOrResolveTenantFromProductRequest(
-                productId = POS_PARFUM_TEST_KEY,
-                tenantId = tenantUuid,
-                customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
-                displayName = "Retry SQLite",
-                validatedRequestId = "req-sqlite-2",
+        val retry = requireSuccess(
+            "retry POS_PARFUM tenant",
+            createOrResolve(
+                CreateOrResolveTenantFromProductRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = tenantUuid,
+                    customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
+                    displayName = "Retry SQLite",
+                    validatedRequestId = "req-sqlite-2",
+                ),
             ),
-        ).getOrNull()!!
+        )
         assertTrue(retry.resolvedExisting)
         assertEquals(first.centralBusinessId, retry.centralBusinessId)
-        assertEquals(1, tenantRepo.count().getOrNull())
+        assertEquals(1, requireSuccess("tenantRepo.count() after retry", tenantRepo.count()))
 
-        // Konflik product_id pada SQLite wajib ditolak CONFLICT dan tetap meng-commit audit FAILURE.
+        // Konflik product_id pada SQLite (tenant_id sama pada dua produk berbeda) wajib ditolak CONFLICT dan meng-commit audit FAILURE.
         val crossProduct = createOrResolve(
             CreateOrResolveTenantFromProductRequest(
-                productId = "LAUNDRY_TEST",
+                productId = PlatformProductIds.LAUNDRY_MANAGEMENT,
                 tenantId = tenantUuid,
                 customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
                 displayName = "Collision",
                 validatedRequestId = "req-sqlite-conflict",
             ),
         )
-        assertTrue(crossProduct is DomainResult.Failure)
-        assertEquals(DomainErrorCode.CONFLICT, crossProduct.errorOrNull()?.code)
-        val conflictAudit = realAuditRepo.getLatestEvent().getOrNull()!!
+        assertFailureCode("crossProduct collision", crossProduct, DomainErrorCode.CONFLICT)
+        val conflictAudit = requireNotNull(requireSuccess("latest conflict audit", realAuditRepo.getLatestEvent())) {
+            "Conflict audit event must be committed"
+        }
         assertEquals(TenantAuditActions.TENANT_IDENTITY_CONFLICT, conflictAudit.action)
         assertEquals(AuditOutcome.FAILURE, conflictAudit.outcome)
 
         // Update metadata & status change tercatat.
-        val edited = updateMetadata(
-            UpdateTenantMetadataRequest(
-                centralBusinessId = first.centralBusinessId,
-                displayName = "Tenant SQLite Updated",
-                ownerName = "Andi",
-                reason = "Pembaruan uji SQLite",
+        val edited = requireSuccess(
+            "update tenant metadata",
+            updateMetadata(
+                UpdateTenantMetadataRequest(
+                    centralBusinessId = first.centralBusinessId,
+                    displayName = "Tenant SQLite Updated",
+                    ownerName = "Andi",
+                    reason = "Pembaruan uji SQLite",
+                ),
             ),
-        ).getOrNull()!!
+        )
         assertEquals("Tenant SQLite Updated", edited.displayName)
         assertEquals(TenantStatus.ACTIVE, edited.status)
 
-        val suspended = changeStatus(first.centralBusinessId, TenantStatus.SUSPENDED, "Uji suspend SQLite").getOrNull()!!
+        val suspended = requireSuccess(
+            "suspend tenant",
+            changeStatus(first.centralBusinessId, TenantStatus.SUSPENDED, "Uji suspend SQLite"),
+        )
         assertEquals(TenantStatus.SUSPENDED, suspended.status)
 
         // Tambah subscription nyata di SQLite -> getRelatedCounts & blokir perubahan customer_model.
@@ -205,7 +197,7 @@ class TenantRegistryTransactionTest {
             PlanEntity(
                 id = "plan-test-1",
                 planId = "PLAN_TEST_MONTHLY",
-                productId = POS_PARFUM_TEST_KEY,
+                productId = PlatformProductIds.POS_PARFUM,
                 name = "Bulanan",
                 priceAmount = 50_000L,
                 currency = "IDR",
@@ -222,7 +214,7 @@ class TenantRegistryTransactionTest {
             SubscriptionEntity(
                 id = "sub-row-1",
                 subscriptionId = "sub-test-1",
-                productId = POS_PARFUM_TEST_KEY,
+                productId = PlatformProductIds.POS_PARFUM,
                 tenantId = tenantUuid,
                 planIdRef = "plan-test-1",
                 status = SubscriptionStatus.ACTIVE,
@@ -235,26 +227,31 @@ class TenantRegistryTransactionTest {
                 updatedAt = 1_000L,
             ),
         )
-        val countsAfterSub = tenantRepo.getRelatedCounts(tenantUuid).getOrNull()!!
+        val countsAfterSub = requireSuccess("counts after subscription", tenantRepo.getRelatedCounts(tenantUuid))
         assertEquals(1, countsAfterSub.subscriptionsCount)
         assertTrue(countsAfterSub.hasLifecycleHistory)
 
-        // Tambah credit lot pada tenant Laundry terpisah dan pastikan customerModel terkunci.
+        // Tambah credit lot pada tenant LAUNDRY_MANAGEMENT (PERFUME_PARTNER_CREDIT) dan pastikan customerModel terkunci.
         val laundryUuid = "30000000-0000-4000-8000-000000000003"
-        val laundryTenant = createOrResolve(
-            CreateOrResolveTenantFromProductRequest(
-                productId = "LAUNDRY_TEST",
-                tenantId = laundryUuid,
-                customerModel = CustomerModel.PERFUME_PARTNER_CREDIT,
-                displayName = "Zamira SQLite",
-                validatedRequestId = "req-laundry-sqlite",
+        val laundryTenant = requireSuccess(
+            "create LAUNDRY_MANAGEMENT PERFUME_PARTNER_CREDIT tenant",
+            createOrResolve(
+                CreateOrResolveTenantFromProductRequest(
+                    productId = PlatformProductIds.LAUNDRY_MANAGEMENT,
+                    tenantId = laundryUuid,
+                    customerModel = CustomerModel.PERFUME_PARTNER_CREDIT,
+                    displayName = "Zamira SQLite",
+                    validatedRequestId = "req-laundry-sqlite",
+                ),
             ),
-        ).getOrNull()!!
+        )
+        assertEquals(PlatformProductIds.LAUNDRY_MANAGEMENT, laundryTenant.productId)
+        assertEquals(CustomerModel.PERFUME_PARTNER_CREDIT, laundryTenant.customerModel)
         database.creditLotDao().insert(
             CreditLotEntity(
                 id = "lot-row-1",
                 lotId = "lot-test-1",
-                productId = "LAUNDRY_TEST",
+                productId = PlatformProductIds.LAUNDRY_MANAGEMENT,
                 tenantId = laundryUuid,
                 grantedQuantity = 100,
                 receivedAt = 1_000L,
@@ -265,7 +262,7 @@ class TenantRegistryTransactionTest {
                 updatedAt = 1_000L,
             ),
         )
-        val countsAfterLot = tenantRepo.getRelatedCounts(laundryUuid).getOrNull()!!
+        val countsAfterLot = requireSuccess("counts after credit lot", tenantRepo.getRelatedCounts(laundryUuid))
         assertEquals(1, countsAfterLot.creditLotsCount)
         assertTrue(countsAfterLot.hasLifecycleHistory)
 
@@ -274,15 +271,14 @@ class TenantRegistryTransactionTest {
             newCustomerModel = CustomerModel.STANDARD_SUBSCRIPTION,
             reason = "Harus ditolak karena sudah ada credit lot",
         )
-        assertTrue(blockedModelChange is DomainResult.Failure)
-        assertEquals(DomainErrorCode.CONFLICT, blockedModelChange.errorOrNull()?.code)
+        assertFailureCode("blockedModelChange after credit lot", blockedModelChange, DomainErrorCode.CONFLICT)
         assertEquals(
             CustomerModel.PERFUME_PARTNER_CREDIT,
-            tenantRepo.getById(laundryTenant.centralBusinessId).getOrNull()?.customerModel,
+            requireSuccess("reload laundry tenant", tenantRepo.getById(laundryTenant.centralBusinessId))?.customerModel,
         )
         assertEquals(
             TenantAuditActions.TENANT_CUSTOMER_MODEL_CHANGE_BLOCKED,
-            realAuditRepo.getLatestEvent().getOrNull()?.action,
+            requireSuccess("latest blocked model audit", realAuditRepo.getLatestEvent())?.action,
         )
 
         // Rollback transaksi SQLite ketika audit gagal saat create tenant baru.
@@ -290,20 +286,38 @@ class TenantRegistryTransactionTest {
         controllableAuditRepo.failNextAppend = true
         val failedCreate = createOrResolve(
             CreateOrResolveTenantFromProductRequest(
-                productId = POS_PARFUM_TEST_KEY,
+                productId = PlatformProductIds.POS_PARFUM,
                 tenantId = rollbackUuid,
                 customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
                 displayName = "Should Rollback",
                 validatedRequestId = "req-rb-sqlite",
             ),
         )
-        assertTrue(failedCreate is DomainResult.Failure)
-        assertNull(tenantRepo.getByTenantId(rollbackUuid).getOrNull())
-        assertNotNull(database.tenantDao().getByProductAndTenantId("LAUNDRY_TEST", laundryUuid))
+        assertFailureCode("failedCreate rollback", failedCreate, DomainErrorCode.STORAGE_FAILURE)
+        assertNull(requireSuccess("verify rollback tenant absent", tenantRepo.getByTenantId(rollbackUuid)))
+        assertNotNull(database.tenantDao().getByProductAndTenantId(PlatformProductIds.LAUNDRY_MANAGEMENT, laundryUuid))
     }
 
-    private companion object {
-        const val POS_PARFUM_TEST_KEY = "POS_PARFUM_TEST"
+    private fun <T> requireSuccess(label: String, result: DomainResult<T>): T {
+        when (result) {
+            is DomainResult.Success -> return result.value
+            is DomainResult.Failure -> throw AssertionError(
+                "$label expected DomainResult.Success, got Failure(code=${result.error.code}, field=${result.error.field}, message=${result.error.message})",
+            )
+        }
+    }
+
+    private fun assertFailureCode(label: String, result: DomainResult<*>, expectedCode: DomainErrorCode) {
+        assertTrue(
+            "$label expected DomainResult.Failure($expectedCode), got $result",
+            result is DomainResult.Failure,
+        )
+        val actual = (result as DomainResult.Failure).error
+        assertEquals(
+            "$label unexpected error code (field=${actual.field}, message=${actual.message})",
+            expectedCode,
+            actual.code,
+        )
     }
 
     private class ControllableAuditRepository(
