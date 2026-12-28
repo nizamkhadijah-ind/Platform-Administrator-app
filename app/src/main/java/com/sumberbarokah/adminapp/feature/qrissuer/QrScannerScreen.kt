@@ -112,6 +112,7 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
+import com.sumberbarokah.adminapp.domain.model.DeviceStatus
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
 import java.text.SimpleDateFormat
@@ -119,11 +120,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Layar pemindaian & pratinjau QR Request offline (M7-04A).
+ * Layar pemindaian QR Request multi-produk (M7-04A), registrasi tenant & binding perangkat POS
+ * Parfum (M7-04C), dan penerbitan QR Response POS Parfum (`POSQR-RES|v1|`, M7-04B).
  *
- * Tahap ini hanya memindai, mem-parse, memvalidasi, dan menampilkan ringkasan aman QR Request.
- * Tidak melakukan mutasi tenant/device, tidak mengaktifkan adapter Laundry, dan tidak menerbitkan
- * atau menandatangani QR Response.
+ * - `LAUNDRY_MANAGEMENT` tetap pratinjau saja (`DISABLED_PENDING_CONTRACT`).
+ * - Identitas `tenant_id` dan `device_id` hanya berasal dari QR Request tervalidasi.
+ * - Penerbitan QR Response POS tetap dilindungi seluruh gerbang fail-closed termasuk
+ *   `PosTrustedKeyProvisioningGate` dan re-autentikasi PIN administrator.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -247,6 +250,10 @@ fun QrScannerScreen(
                     QrScanPreviewPane(
                         uiState = uiState,
                         onRescan = viewModel::rescan,
+                        onRegisterAndBindPos = { displayName ->
+                            viewModel.registerAndBindPosFromQr(tenantDisplayName = displayName)
+                        },
+                        onRequestAuthorizePosDevice = viewModel::requestAuthorizeBoundPosDevice,
                         onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier
                             .weight(0.52f)
@@ -259,6 +266,10 @@ fun QrScannerScreen(
                     QrScanPreviewPane(
                         uiState = uiState,
                         onRescan = viewModel::rescan,
+                        onRegisterAndBindPos = { displayName ->
+                            viewModel.registerAndBindPosFromQr(tenantDisplayName = displayName)
+                        },
+                        onRequestAuthorizePosDevice = viewModel::requestAuthorizeBoundPosDevice,
                         onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -278,6 +289,21 @@ fun QrScannerScreen(
                 }
             }
         }
+    }
+
+    if (uiState.showPosDeviceAuthorizeDialog) {
+        val targetDeviceId = uiState.posBindingResult?.device?.deviceId
+            ?: uiState.posBindingInspection?.deviceId
+            ?: uiState.preview?.deviceId.orEmpty()
+        PosDeviceAuthorizePinDialog(
+            deviceId = targetDeviceId,
+            isSubmitting = uiState.isAuthorizingPosDevice,
+            errorMessage = uiState.posDeviceAuthorizeErrorMessage,
+            onDismiss = viewModel::dismissPosDeviceAuthorizeDialog,
+            onConfirm = { pin, reason ->
+                viewModel.confirmAuthorizeBoundPosDeviceWithPin(pin = pin, reason = reason)
+            },
+        )
     }
 
     if (uiState.showPosReauthDialog) {
@@ -667,6 +693,8 @@ private fun QrCameraUnavailableCard(
 private fun QrScanPreviewPane(
     uiState: QrScannerUiState,
     onRescan: () -> Unit,
+    onRegisterAndBindPos: (String) -> Unit,
+    onRequestAuthorizePosDevice: () -> Unit,
     onRequestPosIssuance: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -826,6 +854,11 @@ private fun QrScanPreviewPane(
             if (preview.canonicalProductId == PlatformProductIds.POS_PARFUM &&
                 preview.status == QrValidationStatus.VALID
             ) {
+                PosQrBindingSection(
+                    uiState = uiState,
+                    onRegisterAndBindPos = onRegisterAndBindPos,
+                    onRequestAuthorizePosDevice = onRequestAuthorizePosDevice,
+                )
                 PosQrIssuanceSection(
                     uiState = uiState,
                     onRequestPosIssuance = onRequestPosIssuance,
@@ -850,6 +883,319 @@ private fun QrScanPreviewPane(
                     text = stringResource(id = R.string.qr_rescan_button),
                     modifier = Modifier.padding(start = 8.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosQrBindingSection(
+    uiState: QrScannerUiState,
+    onRegisterAndBindPos: (String) -> Unit,
+    onRequestAuthorizePosDevice: () -> Unit,
+) {
+    val inspection = uiState.posBindingInspection
+    val bindingResult = uiState.posBindingResult
+    val bindingError = uiState.posBindingErrorMessage
+
+    if (!uiState.isInspectingPosBinding &&
+        inspection == null &&
+        bindingResult == null &&
+        bindingError == null
+    ) {
+        return
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (uiState.isInspectingPosBinding && inspection == null && bindingResult == null) {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_binding_loading"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_binding_checking),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            return
+        }
+
+        if (bindingError != null) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_binding_error_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_binding_blocked_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = bindingError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.testTag("qr_pos_binding_error_message"),
+                    )
+                    uiState.posBindingErrorCode?.let { code ->
+                        Text(
+                            text = stringResource(id = R.string.qr_error_code_label, code.name),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.testTag("qr_pos_binding_error_code"),
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        val resolvedTenantId = bindingResult?.tenantId ?: inspection?.tenantId ?: return
+        val resolvedCentralId = bindingResult?.centralBusinessId ?: inspection?.existingTenant?.id
+        val resolvedDeviceId = bindingResult?.device?.deviceId ?: inspection?.deviceId ?: return
+        val resolvedTenantStatus = bindingResult?.tenantStatus?.name
+            ?: inspection?.existingTenant?.status?.name
+            ?: stringResource(id = R.string.qr_pos_binding_not_registered)
+        val resolvedDeviceStatusEnum = bindingResult?.device?.status ?: inspection?.existingDevice?.status
+        val resolvedDeviceStatus = resolvedDeviceStatusEnum?.name
+            ?: stringResource(id = R.string.qr_pos_binding_not_registered)
+        val needsRegistration = if (inspection != null) {
+            inspection.needsTenantRegistration || inspection.needsDeviceRegistration
+        } else {
+            false
+        }
+        val activeDevices = bindingResult?.activeDevicesForTenant ?: inspection?.activeDevicesForTenant ?: 0
+        val maxDevices = bindingResult?.maxDevicesLimit ?: inspection?.maxDevicesLimit
+        val canAuthorize = bindingResult?.canAuthorizeDevice ?: inspection?.canAuthorizeDevice ?: false
+        val authBlocker = bindingResult?.authorizationBlockerMessage ?: inspection?.authorizationBlockerMessage
+
+        var outletDisplayName by rememberSaveable(resolvedTenantId) { mutableStateOf("") }
+
+        Card(
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("qr_pos_binding_card"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(id = R.string.qr_pos_binding_section_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_field_tenant_id),
+                    value = resolvedTenantId,
+                    monospace = true,
+                    valueTag = "qr_pos_binding_tenant_id",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_binding_central_id_label),
+                    value = resolvedCentralId
+                        ?: stringResource(id = R.string.qr_pos_binding_central_id_pending),
+                    monospace = resolvedCentralId != null,
+                    valueTag = "qr_pos_binding_central_id",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_field_device_id),
+                    value = resolvedDeviceId,
+                    monospace = true,
+                    valueTag = "qr_pos_binding_device_id",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_binding_tenant_status_label),
+                    value = resolvedTenantStatus,
+                    valueTag = "qr_pos_binding_tenant_status",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_binding_device_status_label),
+                    value = resolvedDeviceStatus,
+                    valueTag = "qr_pos_binding_device_status",
+                )
+                if (maxDevices != null) {
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_binding_quota_label),
+                        value = stringResource(id = R.string.qr_pos_binding_quota_value, activeDevices, maxDevices),
+                        valueTag = "qr_pos_binding_quota",
+                    )
+                }
+
+                if (needsRegistration && inspection != null) {
+                    if (inspection.needsTenantRegistration) {
+                        OutlinedTextField(
+                            value = outletDisplayName,
+                            onValueChange = { outletDisplayName = it },
+                            label = { Text(stringResource(id = R.string.qr_pos_tenant_display_name_label)) },
+                            supportingText = {
+                                Text(stringResource(id = R.string.qr_pos_tenant_display_name_helper))
+                            },
+                            singleLine = true,
+                            enabled = !uiState.isBindingPosEntity,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qr_pos_tenant_display_name_input"),
+                        )
+                    }
+                    if (inspection.canRegisterAndBind) {
+                        Button(
+                            onClick = { onRegisterAndBindPos(outletDisplayName) },
+                            enabled = !uiState.isBindingPosEntity,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_pos_bind_button"),
+                        ) {
+                            if (uiState.isBindingPosEntity) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Text(
+                                    text = stringResource(id = R.string.qr_pos_binding_in_progress),
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(
+                                        id = if (inspection.needsTenantRegistration) {
+                                            R.string.qr_pos_bind_tenant_device_button
+                                        } else {
+                                            R.string.qr_pos_bind_device_only_button
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        inspection.bindingBlockerMessage?.let { blocker ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = AdminWarningContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("qr_pos_binding_quota_blocked_note"),
+                            ) {
+                                Text(
+                                    text = blocker,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AdminWarning,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                    }
+                } else if (resolvedDeviceStatusEnum == DeviceStatus.PENDING) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = AdminInfoContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.qr_pos_binding_pending_auth_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AdminInfo,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                    if (canAuthorize) {
+                        Button(
+                            onClick = onRequestAuthorizePosDevice,
+                            enabled = !uiState.isAuthorizingPosDevice,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("qr_pos_authorize_device_button"),
+                        ) {
+                            if (uiState.isAuthorizingPosDevice) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Text(
+                                    text = stringResource(id = R.string.qr_pos_authorizing_device_progress),
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            } else {
+                                Text(text = stringResource(id = R.string.qr_pos_authorize_device_button))
+                            }
+                        }
+                    } else if (!authBlocker.isNullOrBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = AdminWarningContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qr_pos_device_auth_blocked_note"),
+                        ) {
+                            Text(
+                                text = authBlocker,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AdminWarning,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                } else if (resolvedDeviceStatusEnum == DeviceStatus.ACTIVE) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = AdminSuccessContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("qr_pos_binding_active_badge"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = AdminSuccess,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(id = R.string.qr_pos_binding_active_badge),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AdminSuccess,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1280,6 +1626,93 @@ private fun PosPinReauthDialog(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("qr_pos_reauth_cancel_button"),
+            ) {
+                Text(text = stringResource(id = android.R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PosDeviceAuthorizePinDialog(
+    deviceId: String,
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var pinInput by rememberSaveable { mutableStateOf("") }
+    val defaultReason = stringResource(id = R.string.qr_pos_device_auth_default_reason)
+    var reasonInput by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = {
+            Text(text = stringResource(id = R.string.qr_pos_device_auth_dialog_title))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(id = R.string.qr_pos_device_auth_dialog_body, deviceId),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = reasonInput,
+                    onValueChange = { reasonInput = it },
+                    label = { Text(stringResource(id = R.string.qr_pos_device_auth_reason_label)) },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_pos_device_auth_reason_input"),
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { next ->
+                        if (next.length <= 16 && next.all { it.isDigit() }) {
+                            pinInput = next
+                        }
+                    },
+                    label = { Text(stringResource(id = R.string.qr_pos_reauth_pin_label)) },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_pos_device_auth_pin_input"),
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("qr_pos_device_auth_error"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val effectiveReason = reasonInput.trim().ifEmpty { defaultReason }
+                    onConfirm(pinInput, effectiveReason)
+                },
+                enabled = !isSubmitting && pinInput.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_pos_device_auth_confirm_button"),
+            ) {
+                Text(text = stringResource(id = R.string.qr_pos_device_auth_confirm_button))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_pos_device_auth_cancel_button"),
             ) {
                 Text(text = stringResource(id = android.R.string.cancel))
             }

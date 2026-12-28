@@ -12,8 +12,11 @@ import com.sumberbarokah.adminapp.domain.repository.SubscriptionRepository
 import com.sumberbarokah.adminapp.domain.repository.TenantRepository
 import com.sumberbarokah.adminapp.domain.service.AuditService
 import com.sumberbarokah.adminapp.domain.service.TransactionRunner
+import com.sumberbarokah.adminapp.domain.usecase.device.RegisterOrResolveDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.qr.BindPosTenantAndDeviceFromQrUseCase
 import com.sumberbarokah.adminapp.domain.usecase.qr.IssuePosQrResponseUseCase
 import com.sumberbarokah.adminapp.domain.usecase.qr.ParseQrRequestUseCase
+import com.sumberbarokah.adminapp.domain.usecase.tenant.CreateOrResolveTenantFromProductRequestUseCase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -50,6 +53,35 @@ object QrModule {
     fun provideParseQrRequestUseCase(
         multiProductQrParser: MultiProductQrParser,
     ): ParseQrRequestUseCase = ParseQrRequestUseCase(multiProductQrParser)
+
+    @Provides
+    fun provideBindPosTenantAndDeviceFromQrUseCase(
+        multiProductQrParser: MultiProductQrParser,
+        productRepository: ProductRepository,
+        tenantRepository: TenantRepository,
+        deviceRepository: DeviceRepository,
+        subscriptionRepository: SubscriptionRepository,
+        planRepository: PlanRepository,
+        licenseRepository: LicenseRepository,
+        createOrResolveTenantUseCase: CreateOrResolveTenantFromProductRequestUseCase,
+        registerOrResolveDeviceUseCase: RegisterOrResolveDeviceUseCase,
+        auditService: AuditService,
+        transactionRunner: TransactionRunner,
+        qrClock: QrClock,
+    ): BindPosTenantAndDeviceFromQrUseCase = BindPosTenantAndDeviceFromQrUseCase(
+        multiProductQrParser = multiProductQrParser,
+        productRepository = productRepository,
+        tenantRepository = tenantRepository,
+        deviceRepository = deviceRepository,
+        subscriptionRepository = subscriptionRepository,
+        planRepository = planRepository,
+        licenseRepository = licenseRepository,
+        createOrResolveTenantUseCase = createOrResolveTenantUseCase,
+        registerOrResolveDeviceUseCase = registerOrResolveDeviceUseCase,
+        auditService = auditService,
+        transactionRunner = transactionRunner,
+        qrClock = qrClock,
+    )
 
     @Provides
     fun provideIssuePosQrResponseUseCase(

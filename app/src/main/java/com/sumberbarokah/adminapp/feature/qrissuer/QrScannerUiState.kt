@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
 import com.sumberbarokah.adminapp.domain.usecase.qr.PosIssuanceReadiness
+import com.sumberbarokah.adminapp.domain.usecase.qr.PosQrBindingInspection
+import com.sumberbarokah.adminapp.domain.usecase.qr.PosQrBindingResult
 import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
 
 enum class CameraPermissionStatus {
@@ -43,6 +45,15 @@ data class QrScannerUiState(
     val isProcessingScan: Boolean = false,
     val decodeErrorMessage: String? = null,
     val preview: QrScanPreview? = null,
+    val isInspectingPosBinding: Boolean = false,
+    val posBindingInspection: PosQrBindingInspection? = null,
+    val isBindingPosEntity: Boolean = false,
+    val posBindingResult: PosQrBindingResult? = null,
+    val posBindingErrorCode: DomainErrorCode? = null,
+    val posBindingErrorMessage: String? = null,
+    val isAuthorizingPosDevice: Boolean = false,
+    val showPosDeviceAuthorizeDialog: Boolean = false,
+    val posDeviceAuthorizeErrorMessage: String? = null,
     val isCheckingPosReadiness: Boolean = false,
     val posReadiness: PosIssuanceReadiness? = null,
     val posReadinessErrorCode: DomainErrorCode? = null,

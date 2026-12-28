@@ -10,6 +10,10 @@ import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.PinVerificationResult
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.model.ReauthenticationProof
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
+import com.sumberbarokah.adminapp.domain.usecase.device.AuthorizeDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.qr.BindPosTenantAndDeviceFromQrUseCase
+import com.sumberbarokah.adminapp.domain.usecase.qr.BindPosTenantAndDeviceRequest
 import com.sumberbarokah.adminapp.domain.usecase.qr.IssuePosQrResponseUseCase
 import com.sumberbarokah.adminapp.domain.usecase.qr.ParseQrRequestUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
@@ -28,18 +32,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 /**
- * ViewModel pemindaian QR Request multi-produk (M7-04A) dan penerbitan QR Response POS Parfum
- * (`POSQR-RES|v1|`, M7-04B).
+ * ViewModel pemindaian QR Request multi-produk (M7-04A), registrasi tenant & binding perangkat
+ * POS Parfum (M7-04C), dan penerbitan QR Response POS Parfum (`POSQR-RES|v1|`, M7-04B).
  *
  * Ketentuan ketat:
  * - Mencegah pemindaian berulang saat satu hasil sedang diproses atau ditampilkan.
- * - Produk `LAUNDRY_MANAGEMENT` tetap pratinjau saja (`DISABLED_PENDING_CONTRACT`, tanpa tombol penerbitan/signing).
+ * - Produk `LAUNDRY_MANAGEMENT` tetap pratinjau saja (`DISABLED_PENDING_CONTRACT`, tanpa tombol
+ *   registrasi, otorisasi, maupun penerbitan/signing).
+ * - Identitas `tenant_id` dan `device_id` hanya diambil dari QR Request tervalidasi (zero manual input).
  * - Produk `POS_PARFUM` hanya merender QR bitmap dan wire `POSQR-RES|v1|` setelah seluruh gerbang
- *   fail-closed, re-autentikasi PIN, ECDSA P-256 signing, dan commit DB selesai berhasil.
+ *   fail-closed (termasuk `PosTrustedKeyProvisioningGate`), re-autentikasi PIN, ECDSA P-256
+ *   signing, dan commit DB selesai berhasil.
  */
 @HiltViewModel
 class QrScannerViewModel @Inject constructor(
     private val parseQrRequestUseCase: ParseQrRequestUseCase,
+    private val bindPosTenantAndDeviceFromQrUseCase: BindPosTenantAndDeviceFromQrUseCase?,
+    private val authorizeDeviceUseCase: AuthorizeDeviceUseCase?,
     private val issuePosQrResponseUseCase: IssuePosQrResponseUseCase?,
     private val verifyReauthenticationUseCase: VerifyReauthenticationUseCase?,
     private val authManager: AdministratorAuthManager?,
@@ -53,6 +62,8 @@ class QrScannerViewModel @Inject constructor(
         workDispatcher: CoroutineDispatcher,
     ) : this(
         parseQrRequestUseCase = parseQrRequestUseCase,
+        bindPosTenantAndDeviceFromQrUseCase = null,
+        authorizeDeviceUseCase = null,
         issuePosQrResponseUseCase = null,
         verifyReauthenticationUseCase = null,
         authManager = null,
@@ -70,6 +81,29 @@ class QrScannerViewModel @Inject constructor(
         ioDispatcher: CoroutineDispatcher = workDispatcher,
     ) : this(
         parseQrRequestUseCase = parseQrRequestUseCase,
+        bindPosTenantAndDeviceFromQrUseCase = null,
+        authorizeDeviceUseCase = null,
+        issuePosQrResponseUseCase = issuePosQrResponseUseCase,
+        verifyReauthenticationUseCase = verifyReauthenticationUseCase,
+        authManager = authManager,
+    ) {
+        this.workDispatcher = workDispatcher
+        this.ioDispatcher = ioDispatcher
+    }
+
+    internal constructor(
+        parseQrRequestUseCase: ParseQrRequestUseCase,
+        bindPosTenantAndDeviceFromQrUseCase: BindPosTenantAndDeviceFromQrUseCase?,
+        authorizeDeviceUseCase: AuthorizeDeviceUseCase?,
+        issuePosQrResponseUseCase: IssuePosQrResponseUseCase?,
+        verifyReauthenticationUseCase: VerifyReauthenticationUseCase?,
+        authManager: AdministratorAuthManager?,
+        workDispatcher: CoroutineDispatcher,
+        ioDispatcher: CoroutineDispatcher = workDispatcher,
+    ) : this(
+        parseQrRequestUseCase = parseQrRequestUseCase,
+        bindPosTenantAndDeviceFromQrUseCase = bindPosTenantAndDeviceFromQrUseCase,
+        authorizeDeviceUseCase = authorizeDeviceUseCase,
         issuePosQrResponseUseCase = issuePosQrResponseUseCase,
         verifyReauthenticationUseCase = verifyReauthenticationUseCase,
         authManager = authManager,
@@ -180,6 +214,16 @@ class QrScannerViewModel @Inject constructor(
             it.copy(
                 isProcessingScan = true,
                 decodeErrorMessage = null,
+                isInspectingPosBinding = false,
+                posBindingInspection = null,
+                isBindingPosEntity = false,
+                posBindingResult = null,
+                posBindingErrorCode = null,
+                posBindingErrorMessage = null,
+                isAuthorizingPosDevice = false,
+                showPosDeviceAuthorizeDialog = false,
+                posDeviceAuthorizeErrorMessage = null,
+                isCheckingPosReadiness = false,
                 posReadiness = null,
                 posReadinessErrorCode = null,
                 posReadinessErrorMessage = null,
@@ -206,37 +250,24 @@ class QrScannerViewModel @Inject constructor(
                     it.copy(
                         isProcessingScan = false,
                         preview = preview,
+                        isInspectingPosBinding = isEligiblePosPreview && bindPosTenantAndDeviceFromQrUseCase != null,
                         isCheckingPosReadiness = isEligiblePosPreview && issuePosQrResponseUseCase != null,
                     )
                 }
 
-                if (isEligiblePosPreview && issuePosQrResponseUseCase != null) {
-                    val readinessResult = withContext(ioDispatcher) {
-                        issuePosQrResponseUseCase.assessReadiness(rawQrString)
-                    }
-                    when (readinessResult) {
-                        is DomainResult.Success -> _uiState.update {
-                            it.copy(
-                                isCheckingPosReadiness = false,
-                                posReadiness = readinessResult.value,
-                                posReadinessErrorCode = null,
-                                posReadinessErrorMessage = null,
-                            )
-                        }
-                        is DomainResult.Failure -> _uiState.update {
-                            it.copy(
-                                isCheckingPosReadiness = false,
-                                posReadiness = null,
-                                posReadinessErrorCode = readinessResult.error.code,
-                                posReadinessErrorMessage = readinessResult.error.message,
-                            )
-                        }
-                    }
+                if (isEligiblePosPreview) {
+                    refreshPosWorkflowState(rawQrString)
                 }
             } catch (ce: CancellationException) {
                 scanInFlight.set(false)
                 pendingRawPosQrString = null
-                _uiState.update { it.copy(isProcessingScan = false, isCheckingPosReadiness = false) }
+                _uiState.update {
+                    it.copy(
+                        isProcessingScan = false,
+                        isInspectingPosBinding = false,
+                        isCheckingPosReadiness = false,
+                    )
+                }
                 throw ce
             } catch (_: Exception) {
                 scanInFlight.set(false)
@@ -244,6 +275,7 @@ class QrScannerViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isProcessingScan = false,
+                        isInspectingPosBinding = false,
                         isCheckingPosReadiness = false,
                         decodeErrorMessage = "Gagal memproses payload QR secara aman.",
                     )
@@ -251,6 +283,246 @@ class QrScannerViewModel @Inject constructor(
             }
         }
         return true
+    }
+
+    fun registerAndBindPosFromQr(
+        tenantDisplayName: String = "",
+        deviceLabel: String? = null,
+    ) {
+        val current = _uiState.value
+        val preview = current.preview ?: return
+        if (preview.canonicalProductId != PlatformProductIds.POS_PARFUM ||
+            preview.status != QrValidationStatus.VALID ||
+            current.isBindingPosEntity ||
+            current.isAuthorizingPosDevice ||
+            current.isIssuingPosQr
+        ) {
+            return
+        }
+        val rawQr = pendingRawPosQrString ?: return
+        val binder = bindPosTenantAndDeviceFromQrUseCase ?: return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBindingPosEntity = true,
+                    posBindingErrorCode = null,
+                    posBindingErrorMessage = null,
+                )
+            }
+            try {
+                val result = withContext(ioDispatcher) {
+                    binder(
+                        BindPosTenantAndDeviceRequest(
+                            rawQrString = rawQr,
+                            tenantDisplayName = tenantDisplayName.trim().takeIf { it.isNotEmpty() },
+                            deviceLabel = deviceLabel?.trim()?.takeIf { it.isNotEmpty() },
+                        ),
+                    )
+                }
+                when (result) {
+                    is DomainResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isBindingPosEntity = false,
+                                posBindingResult = result.value,
+                                posBindingErrorCode = null,
+                                posBindingErrorMessage = null,
+                                isInspectingPosBinding = true,
+                                isCheckingPosReadiness = issuePosQrResponseUseCase != null,
+                            )
+                        }
+                        refreshPosWorkflowState(rawQr)
+                    }
+                    is DomainResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isBindingPosEntity = false,
+                                posBindingErrorCode = result.error.code,
+                                posBindingErrorMessage = result.error.message,
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isBindingPosEntity = false,
+                        posBindingErrorCode = DomainErrorCode.STORAGE_FAILURE,
+                        posBindingErrorMessage = "Gagal menyimpan registrasi tenant dan binding perangkat POS.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestAuthorizeBoundPosDevice() {
+        val current = _uiState.value
+        val preview = current.preview ?: return
+        if (preview.canonicalProductId != PlatformProductIds.POS_PARFUM ||
+            preview.status != QrValidationStatus.VALID ||
+            current.isAuthorizingPosDevice ||
+            current.isBindingPosEntity ||
+            authorizeDeviceUseCase == null
+        ) {
+            return
+        }
+        val canAuthorize = current.posBindingResult?.canAuthorizeDevice
+            ?: current.posBindingInspection?.canAuthorizeDevice
+            ?: false
+        val deviceInternalId = current.posBindingResult?.device?.id
+            ?: current.posBindingInspection?.existingDevice?.id
+        if (!canAuthorize || deviceInternalId == null) return
+
+        _uiState.update {
+            it.copy(
+                showPosDeviceAuthorizeDialog = true,
+                posDeviceAuthorizeErrorMessage = null,
+                posBindingErrorCode = null,
+                posBindingErrorMessage = null,
+            )
+        }
+    }
+
+    fun dismissPosDeviceAuthorizeDialog() {
+        _uiState.update {
+            it.copy(
+                showPosDeviceAuthorizeDialog = false,
+                posDeviceAuthorizeErrorMessage = null,
+            )
+        }
+    }
+
+    fun confirmAuthorizeBoundPosDeviceWithPin(
+        pin: String,
+        reason: String? = null,
+    ) {
+        val current = _uiState.value
+        if (current.isAuthorizingPosDevice) return
+        val rawQr = pendingRawPosQrString ?: return
+        val deviceInternalId = current.posBindingResult?.device?.id
+            ?: current.posBindingInspection?.existingDevice?.id
+            ?: run {
+                _uiState.update {
+                    it.copy(
+                        showPosDeviceAuthorizeDialog = false,
+                        posBindingErrorCode = DomainErrorCode.NOT_FOUND,
+                        posBindingErrorMessage = "Perangkat POS belum terdaftar untuk diotorisasi.",
+                    )
+                }
+                return
+            }
+        val authorizer = authorizeDeviceUseCase
+        val verifier = verifyReauthenticationUseCase
+        val manager = authManager
+        if (authorizer == null || verifier == null || manager == null) {
+            _uiState.update {
+                it.copy(
+                    showPosDeviceAuthorizeDialog = false,
+                    posBindingErrorCode = DomainErrorCode.SIGNING_UNAVAILABLE,
+                    posBindingErrorMessage = "Layanan otorisasi perangkat atau keamanan PIN belum tersedia.",
+                )
+            }
+            return
+        }
+
+        val effectiveReason = reason?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "Otorisasi perangkat POS dari pemindaian QR Request tervalidasi."
+        val pinChars = pin.toCharArray()
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAuthorizingPosDevice = true,
+                    posDeviceAuthorizeErrorMessage = null,
+                    posBindingErrorCode = null,
+                    posBindingErrorMessage = null,
+                )
+            }
+            try {
+                val proof = verifyPin(
+                    pinChars = pinChars,
+                    verifier = verifier,
+                    manager = manager,
+                    onDialogError = { msg ->
+                        _uiState.update { it.copy(posDeviceAuthorizeErrorMessage = msg) }
+                    },
+                    onLockoutOrRecovery = { code, msg ->
+                        _uiState.update {
+                            it.copy(
+                                showPosDeviceAuthorizeDialog = false,
+                                posBindingErrorCode = code,
+                                posBindingErrorMessage = msg,
+                            )
+                        }
+                    },
+                )
+                if (proof == null) {
+                    _uiState.update { it.copy(isAuthorizingPosDevice = false) }
+                    return@launch
+                }
+
+                val authResult = try {
+                    withContext(ioDispatcher) {
+                        authorizer(
+                            deviceInternalId = deviceInternalId,
+                            reason = effectiveReason,
+                            reauthProof = proof,
+                        )
+                    }
+                } finally {
+                    manager.clearReauthProof()
+                }
+
+                when (authResult) {
+                    is DomainResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isAuthorizingPosDevice = false,
+                                showPosDeviceAuthorizeDialog = false,
+                                posBindingErrorCode = authResult.error.code,
+                                posBindingErrorMessage = authResult.error.message,
+                            )
+                        }
+                    }
+                    is DomainResult.Success -> {
+                        val updatedDevice = authResult.value
+                        _uiState.update { state ->
+                            state.copy(
+                                isAuthorizingPosDevice = false,
+                                showPosDeviceAuthorizeDialog = false,
+                                posDeviceAuthorizeErrorMessage = null,
+                                posBindingErrorCode = null,
+                                posBindingErrorMessage = null,
+                                posBindingResult = state.posBindingResult?.copy(
+                                    device = updatedDevice,
+                                    canAuthorizeDevice = false,
+                                    authorizationBlockerMessage = null,
+                                ),
+                                isInspectingPosBinding = bindPosTenantAndDeviceFromQrUseCase != null,
+                                isCheckingPosReadiness = issuePosQrResponseUseCase != null,
+                            )
+                        }
+                        refreshPosWorkflowState(rawQr)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isAuthorizingPosDevice = false,
+                        showPosDeviceAuthorizeDialog = false,
+                        posBindingErrorCode = DomainErrorCode.STORAGE_FAILURE,
+                        posBindingErrorMessage = "Gagal mengotorisasi perangkat POS secara atomik.",
+                    )
+                }
+            } finally {
+                PinSecurityPolicy.zeroize(pinChars)
+            }
+        }
     }
 
     fun requestPosIssuance() {
@@ -320,7 +592,23 @@ class QrScannerViewModel @Inject constructor(
                 )
             }
             try {
-                val proof = verifyPinForIssuance(pinChars, verifier, manager)
+                val proof = verifyPin(
+                    pinChars = pinChars,
+                    verifier = verifier,
+                    manager = manager,
+                    onDialogError = { msg ->
+                        _uiState.update { it.copy(posReauthErrorMessage = msg) }
+                    },
+                    onLockoutOrRecovery = { code, msg ->
+                        _uiState.update {
+                            it.copy(
+                                showPosReauthDialog = false,
+                                posIssuanceErrorCode = code,
+                                posIssuanceErrorMessage = msg,
+                            )
+                        }
+                    },
+                )
                 if (proof == null) {
                     _uiState.update { it.copy(isIssuingPosQr = false) }
                     return@launch
@@ -366,11 +654,9 @@ class QrScannerViewModel @Inject constructor(
                                     tenantId = issued.payload.tenantId,
                                     deviceId = issued.payload.deviceId,
                                     planCode = issued.payload.planCode,
-                                    subscriptionStatus = issued.licenseRecord.status.let {
-                                        com.sumberbarokah.adminapp.domain.model.SubscriptionStatus.valueOf(
-                                            issued.payload.subscriptionStatus,
-                                        )
-                                    },
+                                    subscriptionStatus = SubscriptionStatus.valueOf(
+                                        issued.payload.subscriptionStatus,
+                                    ),
                                     sequenceNumber = issued.payload.sequenceNumber,
                                     keyId = issued.payload.keyId,
                                     validFromEpochMs = issued.payload.validFromEpochMs,
@@ -399,17 +685,69 @@ class QrScannerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun verifyPinForIssuance(
+    private suspend fun refreshPosWorkflowState(rawQrString: String) {
+        val binder = bindPosTenantAndDeviceFromQrUseCase
+        if (binder != null) {
+            when (val inspectionRes = withContext(ioDispatcher) { binder.inspectBinding(rawQrString) }) {
+                is DomainResult.Success -> _uiState.update {
+                    it.copy(
+                        isInspectingPosBinding = false,
+                        posBindingInspection = inspectionRes.value,
+                        posBindingErrorCode = null,
+                        posBindingErrorMessage = null,
+                    )
+                }
+                is DomainResult.Failure -> _uiState.update {
+                    it.copy(
+                        isInspectingPosBinding = false,
+                        posBindingInspection = null,
+                        posBindingErrorCode = inspectionRes.error.code,
+                        posBindingErrorMessage = inspectionRes.error.message,
+                    )
+                }
+            }
+        } else {
+            _uiState.update { it.copy(isInspectingPosBinding = false) }
+        }
+
+        val issuer = issuePosQrResponseUseCase
+        if (issuer != null) {
+            when (val readinessRes = withContext(ioDispatcher) { issuer.assessReadiness(rawQrString) }) {
+                is DomainResult.Success -> _uiState.update {
+                    it.copy(
+                        isCheckingPosReadiness = false,
+                        posReadiness = readinessRes.value,
+                        posReadinessErrorCode = null,
+                        posReadinessErrorMessage = null,
+                    )
+                }
+                is DomainResult.Failure -> _uiState.update {
+                    it.copy(
+                        isCheckingPosReadiness = false,
+                        posReadiness = null,
+                        posReadinessErrorCode = readinessRes.error.code,
+                        posReadinessErrorMessage = readinessRes.error.message,
+                    )
+                }
+            }
+        } else {
+            _uiState.update { it.copy(isCheckingPosReadiness = false) }
+        }
+    }
+
+    private suspend fun verifyPin(
         pinChars: CharArray,
         verifier: VerifyReauthenticationUseCase,
         manager: AdministratorAuthManager,
+        onDialogError: (String) -> Unit,
+        onLockoutOrRecovery: (DomainErrorCode, String) -> Unit,
     ): ReauthenticationProof? {
         val verifyRes = withContext(workDispatcher) {
             verifier(pinChars)
         }
         return when (verifyRes) {
             is DomainResult.Failure -> {
-                _uiState.update { it.copy(posReauthErrorMessage = verifyRes.error.message) }
+                onDialogError(verifyRes.error.message)
                 null
             }
             is DomainResult.Success -> when (val outcome = verifyRes.value) {
@@ -419,40 +757,30 @@ class QrScannerViewModel @Inject constructor(
                 }
                 is PinVerificationResult.WrongPin -> {
                     manager.updateLockState(outcome.failedAttempts, null)
-                    _uiState.update {
-                        it.copy(
-                            posReauthErrorMessage = "PIN salah. Sisa percobaan sebelum penguncian: ${outcome.attemptsBeforeLockout}.",
-                        )
-                    }
+                    onDialogError(
+                        "PIN salah. Sisa percobaan sebelum penguncian: ${outcome.attemptsBeforeLockout}.",
+                    )
                     null
                 }
                 is PinVerificationResult.LockedOut -> {
                     val secs = ((outcome.remainingLockoutMs + 999L) / 1000L).coerceAtLeast(1L)
                     manager.updateLockState(outcome.failedAttempts, outcome.lockoutUntilEpochMs)
-                    _uiState.update {
-                        it.copy(
-                            showPosReauthDialog = false,
-                            posIssuanceErrorCode = DomainErrorCode.VALIDATION_ERROR,
-                            posIssuanceErrorMessage = "Akses dikunci sementara. Coba lagi dalam $secs detik.",
-                        )
-                    }
+                    onLockoutOrRecovery(
+                        DomainErrorCode.VALIDATION_ERROR,
+                        "Akses dikunci sementara. Coba lagi dalam $secs detik.",
+                    )
                     null
                 }
                 PinVerificationResult.RecoveryRequired -> {
                     manager.markRecoveryRequired()
-                    _uiState.update {
-                        it.copy(
-                            showPosReauthDialog = false,
-                            posIssuanceErrorCode = DomainErrorCode.RECOVERY_NOT_AUTHORIZED,
-                            posIssuanceErrorMessage = "Perangkat memerlukan recovery resmi Root Key.",
-                        )
-                    }
+                    onLockoutOrRecovery(
+                        DomainErrorCode.RECOVERY_NOT_AUTHORIZED,
+                        "Perangkat memerlukan recovery resmi Root Key.",
+                    )
                     null
                 }
                 PinVerificationResult.NotConfigured -> {
-                    _uiState.update {
-                        it.copy(posReauthErrorMessage = "Administrator belum diinisialisasi.")
-                    }
+                    onDialogError("Administrator belum diinisialisasi.")
                     null
                 }
             }
@@ -467,6 +795,15 @@ class QrScannerViewModel @Inject constructor(
                 isProcessingScan = false,
                 decodeErrorMessage = null,
                 preview = null,
+                isInspectingPosBinding = false,
+                posBindingInspection = null,
+                isBindingPosEntity = false,
+                posBindingResult = null,
+                posBindingErrorCode = null,
+                posBindingErrorMessage = null,
+                isAuthorizingPosDevice = false,
+                showPosDeviceAuthorizeDialog = false,
+                posDeviceAuthorizeErrorMessage = null,
                 isCheckingPosReadiness = false,
                 posReadiness = null,
                 posReadinessErrorCode = null,

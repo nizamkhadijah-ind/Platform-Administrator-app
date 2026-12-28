@@ -229,7 +229,7 @@
 - Signing failure atau audit/commit failure rollback dan tidak menghasilkan QR sukses.
 - Suspend/revoke lisensi memiliki alasan, autentikasi ulang, audit, dan status history yang dapat ditelusuri.
 - POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature dan provisioning trusted SPKI public key POS yang terverifikasi (`PosTrustedKeyProvisioningGate`).
-- Pada milestone M7-04B, `PosQrResponseCodec` (`POSQR-RES|v1|` length-prefixed UTF-8 16+3 fields), `SigningService.signPosCanonicalResponse` (`SHA256withECDSA` DER + X.509 SPKI), dan `IssuePosQrResponseUseCase` atomik diimplementasikan fail-closed dengan blokir eksplisit jika adapter belum `ENABLED` atau trusted key POS belum ter-provision.
+- Pada milestone M7-04B dan M7-04C, `PosQrResponseCodec` (`POSQR-RES|v1|` length-prefixed UTF-8 16+3 fields), `SigningService.signPosCanonicalResponse` (`SHA256withECDSA` DER + X.509 SPKI), `BindPosTenantAndDeviceFromQrUseCase` (registrasi/resolve tenant & device atomik dari `POSQR-REQ|v1|` tervalidasi dengan kuota `max_devices`, idempotensi, dan penolakan `SUSPENDED`/`REVOKED`), dan `IssuePosQrResponseUseCase` atomik diimplementasikan fail-closed dengan blokir eksplisit jika adapter belum `ENABLED` atau trusted key POS belum ter-provision.
 - Laundry adapter tetap disabled; tidak ada issuance Laundry.
 **Tes:** TC-11.
 
@@ -245,7 +245,7 @@
 - Ringkasan produk/tenant/device/challenge/status tampil sebelum keputusan.
 - Request expired/replay/malformed/binding mismatch ditolak.
 - Adapter nonaktif menampilkan status dan tidak menawarkan penerbitan.
-- Untuk `POS_PARFUM` yang valid dan lolos gerbang fail-closed + re-autentikasi PIN + commit atomik, UI menampilkan QR Response bitmap (`QrCodeBitmapEncoder`) dan wire `POSQR-RES|v1|` yang dapat disalin.
+- Untuk `POS_PARFUM` yang valid (M7-04C & M7-04B), UI menampilkan status binding tenant (`centralBusinessId` vs `tenant_id` POS), registrasi/resolve tenant + binding perangkat tanpa input bebas `tenant_id`/`device_id`, otorisasi perangkat `PENDING` via re-autentikasi PIN sesuai kuota `max_devices`, serta QR Response bitmap (`QrCodeBitmapEncoder`) dan wire `POSQR-RES|v1|` yang dapat disalin hanya setelah gerbang fail-closed, re-autentikasi PIN, signing, dan commit atomik berhasil.
 - QR Response hanya tampil setelah transaksi dan signing berhasil.
 - Kamera tidak tersedia/izin ditolak memiliki fallback error yang jelas.
 **Tes:** TC-12.

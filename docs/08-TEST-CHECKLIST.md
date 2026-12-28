@@ -162,13 +162,14 @@
 - [ ] Snapshot entitlement pada license record tidak berubah setelah plan diedit.
 - [ ] Kegagalan audit dalam transaksi issuance membatalkan issuance.
 
-### TC-12 — QR Issuer UI and Camera (T12 / M7-04A & M7-04B)
+### TC-12 — QR Issuer UI and Camera (T12 / M7-04A, M7-04B & M7-04C)
 - [ ] Scan QR valid offline berhasil.
 - [ ] QR malformed/oversized/unsupported version ditolak.
 - [ ] QR expired/replay ditolak dengan pesan jelas.
 - [ ] Product/tenant/device mismatch ditolak.
 - [ ] Ringkasan request tampil sebelum tindakan admin.
-- [ ] Adapter Laundry menampilkan integrasi belum tersedia (`DISABLED_PENDING_CONTRACT`) tanpa tombol penerbitan/signing.
+- [ ] Registrasi/resolve tenant & binding perangkat `POS_PARFUM` dari `POSQR-REQ|v1|` mempertahankan `tenant_id` POS persis, membuat `centralBusinessId` internal secara idempotent, menegakkan kuota `max_devices`, menolak `SUSPENDED`/`REVOKED` tanpa auto-aktivasi, dan mengotorisasi perangkat `PENDING` via PIN reauth (`PosQrTenantDeviceBindingUnitTest`, `PosQrBindingUiRobolectricTest`, `PosQrBindingTransactionTest`; eksekusi perangkat/emulator `androidTest` menunggu tahap uji fisik M7-04D).
+- [ ] Adapter Laundry menampilkan integrasi belum tersedia (`DISABLED_PENDING_CONTRACT`) tanpa tombol registrasi, binding, otorisasi, maupun penerbitan/signing.
 - [ ] Adapter POS menampilkan status blokir fail-closed bila gerbang trusted key / adapter belum terpenuhi.
 - [ ] Izin kamera ditolak ditangani tanpa crash.
 - [ ] Kamera tidak tersedia memiliki error/fallback yang jelas.
