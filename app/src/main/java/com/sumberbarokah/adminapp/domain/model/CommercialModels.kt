@@ -24,6 +24,18 @@ data class PlanEntitlement(
     val createdAt: Long,
 )
 
+data class PlanRelatedCounts(
+    val subscriptionsCount: Int = 0,
+    val licenseRecordsCount: Int = 0,
+    val entitlementsCount: Int = 0,
+) {
+    val usageHistoryCount: Int
+        get() = subscriptionsCount + licenseRecordsCount
+
+    val isInUse: Boolean
+        get() = usageHistoryCount > 0
+}
+
 data class Subscription(
     val id: String,
     val subscriptionId: String,

@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Shield
@@ -63,6 +65,8 @@ fun FoundationRootScreen(
     onOpenProducts: (() -> Unit)? = null,
     onOpenTenants: (() -> Unit)? = null,
     onOpenDevices: (() -> Unit)? = null,
+    onOpenPlans: (() -> Unit)? = null,
+    onOpenSubscriptions: (() -> Unit)? = null,
     onOpenQrScanner: (() -> Unit)? = null,
 ) {
     Scaffold(
@@ -301,6 +305,46 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.devices_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenPlans != null) {
+                    OutlinedButton(
+                        onClick = onOpenPlans,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_plans_registry_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.plans_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenSubscriptions != null) {
+                    OutlinedButton(
+                        onClick = onOpenSubscriptions,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_subscriptions_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CreditCard,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.subscriptions_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

@@ -14,12 +14,16 @@ import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
 import com.sumberbarokah.adminapp.feature.devices.DevicesScreen
 import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
+import com.sumberbarokah.adminapp.feature.plans.PlansScreen
+import com.sumberbarokah.adminapp.feature.plans.PlansViewModel
 import com.sumberbarokah.adminapp.feature.products.ProductsScreen
 import com.sumberbarokah.adminapp.feature.products.ProductsViewModel
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerScreen
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerViewModel
 import com.sumberbarokah.adminapp.feature.security.SecurityGateHost
 import com.sumberbarokah.adminapp.feature.security.SecurityViewModel
+import com.sumberbarokah.adminapp.feature.subscriptions.SubscriptionsScreen
+import com.sumberbarokah.adminapp.feature.subscriptions.SubscriptionsViewModel
 import com.sumberbarokah.adminapp.feature.tenants.TenantsScreen
 import com.sumberbarokah.adminapp.feature.tenants.TenantsViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -30,6 +34,8 @@ private enum class FoundationDestination {
     PRODUCTS,
     TENANTS,
     DEVICES,
+    PLANS,
+    SUBSCRIPTIONS,
     QR_SCANNER,
 }
 
@@ -43,6 +49,8 @@ class MainActivity : ComponentActivity() {
     private val productsViewModel: ProductsViewModel by viewModels()
     private val tenantsViewModel: TenantsViewModel by viewModels()
     private val devicesViewModel: DevicesViewModel by viewModels()
+    private val plansViewModel: PlansViewModel by viewModels()
+    private val subscriptionsViewModel: SubscriptionsViewModel by viewModels()
     private val qrScannerViewModel: QrScannerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +79,18 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.PLANS -> PlansScreen(
+                            viewModel = plansViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
+                        )
+                        FoundationDestination.SUBSCRIPTIONS -> SubscriptionsScreen(
+                            viewModel = subscriptionsViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                            onOpenPlans = { destination = FoundationDestination.PLANS },
+                        )
                         FoundationDestination.QR_SCANNER -> QrScannerScreen(
                             viewModel = qrScannerViewModel,
                             onNavigateBack = { destination = FoundationDestination.ROOT },
@@ -83,6 +103,8 @@ class MainActivity : ComponentActivity() {
                             onOpenProducts = { destination = FoundationDestination.PRODUCTS },
                             onOpenTenants = { destination = FoundationDestination.TENANTS },
                             onOpenDevices = { destination = FoundationDestination.DEVICES },
+                            onOpenPlans = { destination = FoundationDestination.PLANS },
+                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
                             onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
                         )
                     }
