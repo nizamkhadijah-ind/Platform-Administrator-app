@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
+import com.sumberbarokah.adminapp.feature.credits.CreditsScreen
+import com.sumberbarokah.adminapp.feature.credits.CreditsViewModel
 import com.sumberbarokah.adminapp.feature.devices.DevicesScreen
 import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
 import com.sumberbarokah.adminapp.feature.payments.PaymentsScreen
@@ -39,6 +41,7 @@ private enum class FoundationDestination {
     PLANS,
     SUBSCRIPTIONS,
     PAYMENTS,
+    CREDITS,
     QR_SCANNER,
 }
 
@@ -55,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private val plansViewModel: PlansViewModel by viewModels()
     private val subscriptionsViewModel: SubscriptionsViewModel by viewModels()
     private val paymentsViewModel: PaymentsViewModel by viewModels()
+    private val creditsViewModel: CreditsViewModel by viewModels()
     private val qrScannerViewModel: QrScannerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,6 +104,11 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.CREDITS -> CreditsScreen(
+                            viewModel = creditsViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
                         FoundationDestination.QR_SCANNER -> QrScannerScreen(
                             viewModel = qrScannerViewModel,
                             onNavigateBack = { destination = FoundationDestination.ROOT },
@@ -115,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             onOpenPlans = { destination = FoundationDestination.PLANS },
                             onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
                             onOpenPayments = { destination = FoundationDestination.PAYMENTS },
+                            onOpenCredits = { destination = FoundationDestination.CREDITS },
                             onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
                         )
                     }

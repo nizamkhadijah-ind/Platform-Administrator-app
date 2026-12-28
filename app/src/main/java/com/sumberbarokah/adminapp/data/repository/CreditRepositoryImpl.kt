@@ -16,7 +16,6 @@ import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.repository.CreditRepository
 import com.sumberbarokah.adminapp.domain.usecase.common.CreditPolicy
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -36,6 +35,16 @@ class CreditRepositoryImpl @Inject constructor(
             creditLotDao.insert(lot.toEntity())
         }
 
+    override suspend fun updateLot(lot: CreditLot): DomainResult<Unit> =
+        runStorageOperation("memperbarui status credit lot") {
+            val updatedRows = creditLotDao.update(lot.toEntity())
+            if (updatedRows == 0) {
+                return DomainResult.Failure(
+                    DomainError(DomainErrorCode.NOT_FOUND, "Credit lot ${lot.lotId} tidak ditemukan.", "id"),
+                )
+            }
+        }
+
     override suspend fun getLotById(id: String): DomainResult<CreditLot?> =
         runStorageOperation("membaca credit lot") {
             creditLotDao.getById(id)?.toDomain()
@@ -44,6 +53,16 @@ class CreditRepositoryImpl @Inject constructor(
     override suspend fun getLotByLotId(lotId: String): DomainResult<CreditLot?> =
         runStorageOperation("membaca credit lot") {
             creditLotDao.getByLotId(lotId)?.toDomain()
+        }
+
+    override suspend fun getAllLots(): DomainResult<List<CreditLot>> =
+        runStorageOperation("membaca seluruh credit lot") {
+            creditLotDao.getAll().map { it.toDomain() }
+        }
+
+    override suspend fun getLotsByTenant(tenantId: String): DomainResult<List<CreditLot>> =
+        runStorageOperation("membaca credit lot tenant") {
+            creditLotDao.getByTenant(tenantId).map { it.toDomain() }
         }
 
     override fun observeAllLots(): Flow<List<CreditLot>> =
@@ -56,12 +75,10 @@ class CreditRepositoryImpl @Inject constructor(
         entry: CreditLedgerEntry,
         nowEpochMs: Long,
     ): DomainResult<Unit> = runStorageOperation("mencatat entri credit ledger") {
-        val lot = creditLotDao.observeAll().first()
-            .firstOrNull { it.id == entry.lotIdRef }
-            ?.toDomain()
+        val lot = creditLotDao.getById(entry.lotIdRef)?.toDomain()
         val tenant = tenantDao.getByTenantId(entry.tenantId)?.toDomain()
         val existingEntries = lot?.let { target ->
-            creditLedgerDao.observeByLot(target.id).first().map { it.toDomain() }
+            creditLedgerDao.getByLot(target.id).map { it.toDomain() }
         }.orEmpty()
         val balanceResult = lot?.let { CreditPolicy.calculateLotBalance(it, existingEntries) }
         val currentBalance = when (balanceResult) {
@@ -80,6 +97,11 @@ class CreditRepositoryImpl @Inject constructor(
         creditLedgerDao.insert(entry.toEntity())
     }
 
+    override suspend fun getLedgerEntryById(id: String): DomainResult<CreditLedgerEntry?> =
+        runStorageOperation("membaca entri credit ledger") {
+            creditLedgerDao.getById(id)?.toDomain()
+        }
+
     override suspend fun getLedgerEntryByEntryId(entryId: String): DomainResult<CreditLedgerEntry?> =
         runStorageOperation("membaca entri credit ledger") {
             creditLedgerDao.getByEntryId(entryId)?.toDomain()
@@ -87,6 +109,19 @@ class CreditRepositoryImpl @Inject constructor(
 
     override fun observeLedgerByLot(lotIdRef: String): Flow<List<CreditLedgerEntry>> =
         creditLedgerDao.observeByLot(lotIdRef).map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun getLedgerByLot(lotIdRef: String): DomainResult<List<CreditLedgerEntry>> =
+        runStorageOperation("membaca histori credit ledger") {
+            creditLedgerDao.getByLot(lotIdRef).map { it.toDomain() }
+        }
+
+    override suspend fun getLedgerBySourceReference(sourceReference: String): DomainResult<List<CreditLedgerEntry>> =
+        runStorageOperation("membaca entri credit ledger berdasarkan referensi") {
+            creditLedgerDao.getBySourceReference(sourceReference).map { it.toDomain() }
+        }
+
+    override fun observeAllLedgerEntries(): Flow<List<CreditLedgerEntry>> =
+        creditLedgerDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun countLedgerEntries(): DomainResult<Int> =
         runStorageOperation("menghitung entri credit ledger") { creditLedgerDao.count() }
@@ -97,7 +132,7 @@ class CreditRepositoryImpl @Inject constructor(
                 ?: return DomainResult.Failure(
                     DomainError(DomainErrorCode.NOT_FOUND, "Credit lot $lotId tidak ditemukan.", "lotId"),
                 )
-            val entries = creditLedgerDao.observeByLot(lot.id).first().map { it.toDomain() }
+            val entries = creditLedgerDao.getByLot(lot.id).map { it.toDomain() }
             return CreditPolicy.calculateLotBalance(lot, entries)
         }
 
@@ -111,11 +146,9 @@ class CreditRepositoryImpl @Inject constructor(
             ?: return DomainResult.Failure(
                 DomainError(DomainErrorCode.NOT_FOUND, "Tenant $tenantId tidak ditemukan.", "tenantId"),
             )
-        val tenantLots = creditLotDao.observeAll().first()
-            .filter { it.tenantId == tenant.tenantId }
-            .map { it.toDomain() }
+        val tenantLots = creditLotDao.getByTenant(tenant.tenantId).map { it.toDomain() }
         val lotsWithBalance = tenantLots.map { lot ->
-            val entries = creditLedgerDao.observeByLot(lot.id).first().map { it.toDomain() }
+            val entries = creditLedgerDao.getByLot(lot.id).map { it.toDomain() }
             val balance = when (val result = CreditPolicy.calculateLotBalance(lot, entries)) {
                 is DomainResult.Success -> result.value
                 is DomainResult.Failure -> return result
