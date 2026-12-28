@@ -10,8 +10,11 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.text.TextUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,21 +33,25 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,12 +85,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -99,6 +112,7 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
+import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -231,9 +245,9 @@ fun QrScannerScreen(
                     )
                     VerticalDivider(color = MaterialTheme.colorScheme.outline)
                     QrScanPreviewPane(
-                        preview = uiState.preview,
-                        isProcessingScan = uiState.isProcessingScan,
+                        uiState = uiState,
                         onRescan = viewModel::rescan,
+                        onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier
                             .weight(0.52f)
                             .fillMaxHeight(),
@@ -243,9 +257,9 @@ fun QrScannerScreen(
                 val activePreview = uiState.preview
                 if (activePreview != null) {
                     QrScanPreviewPane(
-                        preview = activePreview,
-                        isProcessingScan = uiState.isProcessingScan,
+                        uiState = uiState,
                         onRescan = viewModel::rescan,
+                        onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -264,6 +278,15 @@ fun QrScannerScreen(
                 }
             }
         }
+    }
+
+    if (uiState.showPosReauthDialog) {
+        PosPinReauthDialog(
+            isSubmitting = uiState.isIssuingPosQr,
+            errorMessage = uiState.posReauthErrorMessage,
+            onDismiss = viewModel::dismissPosReauthDialog,
+            onConfirm = viewModel::confirmPosIssuanceWithPin,
+        )
     }
 }
 
@@ -642,12 +665,13 @@ private fun QrCameraUnavailableCard(
 
 @Composable
 private fun QrScanPreviewPane(
-    preview: QrScanPreview?,
-    isProcessingScan: Boolean,
+    uiState: QrScannerUiState,
     onRescan: () -> Unit,
+    onRequestPosIssuance: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (isProcessingScan && preview == null) {
+    val preview = uiState.preview
+    if (uiState.isProcessingScan && preview == null) {
         Box(
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
@@ -799,6 +823,15 @@ private fun QrScanPreviewPane(
                 }
             }
 
+            if (preview.canonicalProductId == PlatformProductIds.POS_PARFUM &&
+                preview.status == QrValidationStatus.VALID
+            ) {
+                PosQrIssuanceSection(
+                    uiState = uiState,
+                    onRequestPosIssuance = onRequestPosIssuance,
+                )
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             Button(
@@ -820,6 +853,438 @@ private fun QrScanPreviewPane(
             }
         }
     }
+}
+
+@Composable
+private fun PosQrIssuanceSection(
+    uiState: QrScannerUiState,
+    onRequestPosIssuance: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (uiState.isCheckingPosReadiness) {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_checking_readiness),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            return
+        }
+
+        val issued = uiState.posIssuedQr
+        if (issued != null) {
+            PosIssuedQrResultCard(issued = issued)
+            return
+        }
+
+        val issuanceError = uiState.posIssuanceErrorMessage
+        if (issuanceError != null) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_issuance_error_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_blocked_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = issuanceError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.testTag("qr_pos_issuance_error_message"),
+                    )
+                    uiState.posIssuanceErrorCode?.let { code ->
+                        Text(
+                            text = stringResource(id = R.string.qr_error_code_label, code.name),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        val readiness = uiState.posReadiness
+        if (readiness != null) {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, AdminSuccess.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_ready_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_issuance_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            id = R.string.qr_pos_ready_summary,
+                            readiness.planCode,
+                            readiness.subscriptionStatus.name,
+                            readiness.nextSequence,
+                            readiness.signingKeyId,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (readiness.isIdempotentRetry) {
+                        Text(
+                            text = stringResource(id = R.string.qr_pos_ready_idempotent),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AdminInfo,
+                        )
+                    }
+                    Button(
+                        onClick = onRequestPosIssuance,
+                        enabled = !uiState.isIssuingPosQr,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("qr_issue_pos_button"),
+                    ) {
+                        if (uiState.isIssuingPosQr) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.qr_pos_issuing_progress),
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.QrCode2,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    id = if (readiness.isIdempotentRetry) {
+                                        R.string.qr_pos_reissue_idempotent_button
+                                    } else {
+                                        R.string.qr_pos_issue_button
+                                    },
+                                ),
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        val readinessError = uiState.posReadinessErrorMessage
+        if (readinessError != null) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = AdminWarningContainer,
+                border = BorderStroke(1.dp, AdminWarning.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_blocked_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_blocked_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AdminWarning,
+                    )
+                    Text(
+                        text = readinessError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AdminWarning,
+                        modifier = Modifier.testTag("qr_pos_blocked_message"),
+                    )
+                    uiState.posReadinessErrorCode?.let { code ->
+                        Text(
+                            text = stringResource(id = R.string.qr_error_code_label, code.name),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = AdminWarning,
+                            modifier = Modifier.testTag("qr_pos_blocked_code"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosIssuedQrResultCard(issued: PosIssuedQrDisplay) {
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    var wireCopied by remember(issued.wireResponse) { mutableStateOf(false) }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, AdminSuccess.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_pos_issued_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = AdminSuccess,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(id = R.string.qr_pos_response_success_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AdminSuccess,
+                    modifier = Modifier.testTag("qr_pos_issued_title"),
+                )
+            }
+
+            if (issued.isIdempotentRetry) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = AdminInfoContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_pos_response_idempotent_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AdminInfo,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(Color.White)
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = issued.qrBitmap.asImageBitmap(),
+                    contentDescription = stringResource(id = R.string.qr_pos_response_bitmap_desc),
+                    modifier = Modifier
+                        .size(220.dp)
+                        .testTag("qr_response_bitmap_image"),
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_license_id),
+                    value = issued.licenseId,
+                    monospace = true,
+                    valueTag = "qr_response_license_id",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_sequence),
+                    value = issued.sequenceNumber.toString(),
+                    monospace = true,
+                    valueTag = "qr_response_sequence",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_key_id),
+                    value = issued.keyId,
+                    monospace = true,
+                    valueTag = "qr_response_key_id",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_plan),
+                    value = "${issued.planCode} • ${issued.subscriptionStatus.name}",
+                    valueTag = "qr_response_plan_status",
+                )
+                QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_validity),
+                    value = formatQrTimestamp(issued.validUntilEpochMs),
+                    valueTag = "qr_response_valid_until",
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(id = R.string.qr_pos_response_wire_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = issued.wireResponse,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .testTag("qr_response_wire_text"),
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(issued.wireResponse))
+                    wireCopied = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_copy_wire_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(id = R.string.qr_pos_copy_wire_button),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+
+            if (wireCopied) {
+                Text(
+                    text = stringResource(id = R.string.qr_pos_wire_copied_notice),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AdminSuccess,
+                    modifier = Modifier.testTag("qr_wire_copied_notice"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosPinReauthDialog(
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var pinInput by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        title = {
+            Text(text = stringResource(id = R.string.qr_pos_reauth_dialog_title))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(id = R.string.qr_pos_reauth_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { next ->
+                        if (next.length <= 16 && next.all { it.isDigit() }) {
+                            pinInput = next
+                        }
+                    },
+                    label = { Text(stringResource(id = R.string.qr_pos_reauth_pin_label)) },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_pos_reauth_pin_input"),
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("qr_pos_reauth_error"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(pinInput) },
+                enabled = !isSubmitting && pinInput.isNotBlank(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_pos_reauth_confirm_button"),
+            ) {
+                Text(text = stringResource(id = R.string.qr_pos_reauth_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_pos_reauth_cancel_button"),
+            ) {
+                Text(text = stringResource(id = android.R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

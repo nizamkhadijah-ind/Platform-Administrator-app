@@ -16,6 +16,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PublicKey
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import javax.inject.Inject
@@ -195,6 +196,70 @@ class AndroidKeystoreSigningService @Inject constructor(
         )
     }
 
+    override fun signPosCanonicalResponse(
+        keyId: String,
+        keystoreAlias: String,
+        canonicalPayload: ByteArray,
+    ): DomainResult<SigningPayloadResult> {
+        val sanitizedKeyId = keyId.trim()
+        if (!KEY_ID_REGEX.matches(sanitizedKeyId) || canonicalPayload.isEmpty()) {
+            return DomainResult.Failure(
+                DomainError(
+                    code = DomainErrorCode.VALIDATION_ERROR,
+                    message = "Parameter signing POS QR Response tidak valid.",
+                ),
+            )
+        }
+        if (keystoreAlias != aliasFor(sanitizedKeyId) || !keystoreAlias.startsWith(MANAGED_ALIAS_PREFIX)) {
+            return DomainResult.Failure(
+                DomainError(
+                    code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                    message = "Alias signing key POS tidak cocok dengan key_id aktif.",
+                ),
+            )
+        }
+        return try {
+            val keyStore = loadAndroidKeyStore()
+            val entry = keyStore.getEntry(keystoreAlias, null) as? KeyStore.PrivateKeyEntry
+                ?: return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                        message = "PrivateKeyEntry untuk alias $keystoreAlias tidak tersedia di Android Keystore.",
+                    ),
+                )
+            val signer = Signature.getInstance(POS_SIGNATURE_ALGORITHM)
+            signer.initSign(entry.privateKey)
+            signer.update(canonicalPayload)
+            val derSignature = signer.sign()
+            if (derSignature.isEmpty()) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                        message = "Hasil signature ECDSA P-256 kosong.",
+                    ),
+                )
+            }
+            val sigBase64Url = Base64.getUrlEncoder().withoutPadding().encodeToString(derSignature)
+            DomainResult.Success(
+                SigningPayloadResult(
+                    keyId = sanitizedKeyId,
+                    signatureBase64 = sigBase64Url,
+                    algorithm = POS_ALGORITHM_NAME,
+                    digestAlgorithm = POS_SIGNATURE_ALGORITHM,
+                ),
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            DomainResult.Failure(
+                DomainError(
+                    code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                    message = "Signing ECDSA P-256 melalui Android Keystore gagal.",
+                ),
+            )
+        }
+    }
+
     override fun verifyRootAuthorization(
         authorizationEnvelope: RootAuthorizationEnvelope,
     ): DomainResult<RootAuthorizationVerification> =
@@ -273,6 +338,8 @@ class AndroidKeystoreSigningService @Inject constructor(
         const val ANDROID_KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val MANAGED_ALIAS_PREFIX = "admin_signing_"
         private const val LOCAL_KEYSTORE_CURVE = "secp256r1"
+        private const val POS_SIGNATURE_ALGORITHM = "SHA256withECDSA"
+        private const val POS_ALGORITHM_NAME = "ECDSA_P256"
         private val KEY_ID_REGEX = Regex("^[A-Za-z0-9._-]{4,64}$")
 
         fun aliasFor(keyId: String): String = "$MANAGED_ALIAS_PREFIX$keyId"

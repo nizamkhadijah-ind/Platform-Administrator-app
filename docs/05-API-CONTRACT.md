@@ -345,10 +345,16 @@ Baseline POS:
 - Format POS tersebut tidak otomatis menjadi prefix/kontrak Laundry. Prefix dan envelope lintas produk untuk Zamira harus ditetapkan eksplisit sebelum adapter Laundry diaktifkan.
 
 - Response mengikat challenge, product_id, tenant_id, device_id, license_id, license_sequence, plan, entitlement, key_id, signature.
+- **Kontrak QR Response POS aktual (`QrPayloadSerializer` pada `Pos-parfum-refil`):**
+  - Wire format: `POSQR-RES|v1|<base64url-payload-tanpa-padding>|<base64url-signature-tanpa-padding>`.
+  - Canonical payload (`canonicalResponseBytes`): length-prefixed UTF-8 ordered `<keyByteLength>:<key>=<valueByteLength>:<value>\n` (BUKAN JSON/JCS).
+  - 16 field wajib dengan urutan tepat: `schema_version` (`v1`), `response_id` (UUID), `request_id` (UUID), `challenge_id` (32-byte Base64URL tanpa padding), `product_id` (`pos-parfum-refill` di wire, dipetakan kanonis ke `POS_PARFUM` di DB Admin), `tenant_id` (UUID POS persis, tidak pernah diganti `centralBusinessId`/`tenants.id`), `device_id`, `license_id`, `plan_code`, `subscription_status`, `entitlements` (trim, buang blank, urut alfabetis, gabung `","`), `issued_at`, `valid_from`, `valid_until`, `sequence_number` (integer positif monotonik `> current_sequence`), `key_id`.
+  - 3 field katalog opsional (disertakan di akhir secara berurutan hanya jika non-empty): `catalog_version`, `catalog_asset_sha256`, `catalog_key_b64`.
+  - Signature: ECDSA P-256 / `SHA256withECDSA` format DER atas `canonicalResponseBytes`; public key X.509 SPKI.
 - POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
-- Response idempotent; scan ulang tidak menggandakan masa aktif.
+- Response idempotent; scan ulang tidak menggandakan masa aktif atau sequence baru.
 
-Batas implementasi: format wire POS dan algoritme verifikasi response telah teridentifikasi dari source POS, tetapi parser/adapter POS pada Admin App belum diimplementasikan dan belum diuji lintas aplikasi. Key lifecycle, Root authorization, key rotation, serta kompatibilitas versi tetap harus diselesaikan sebelum signing produksi. Kontrak QR Request Laundry kini ditetapkan pada Bagian 4.3; canonical payload dan binding QR Response Laundry tetap harus dikunci sebelum adapter produksi diaktifkan.
+Batas implementasi: codec `POSQR-RES|v1|` (`PosQrResponseCodec`), verifikator ECDSA P-256 (`PosQrSignatureVerifier`), signing `SHA256withECDSA` via Android Keystore (`SigningService.signPosCanonicalResponse`), use case issuance atomik (`IssuePosQrResponseUseCase`), dan tampilan QR bitmap + copy wire telah diimplementasikan pada tahap M7-04B. **Blocker produksi terbuka:** adapter `POS_PARFUM` masih `DISABLED_PENDING_CONTRACT` secara default dan distribusi/verifikasi X.509 SPKI trusted public key ke aplikasi POS (`PosTrustedKeyProvisioningGate`) tetap fail-closed (`SIGNING_UNAVAILABLE`) sampai provisioning key lintas aplikasi diselesaikan; Root authorization / key rotation formal tetap wajib diselesaikan sebelum rilis produksi. Kontrak QR Request Laundry tetap pada Bagian 4.3 (`DISABLED_PENDING_CONTRACT`).
 
 ### 4.3 Laundry Management
 
@@ -388,9 +394,9 @@ Ketentuan:
 - Interface tidak mengekspos private key bytes.
 - Private key administrator berada di Android Keystore.
 - Root private key tetap offline.
-- Jika signing gagal, error SIGNING_UNAVAILABLE.
-- Untuk kompatibilitas dengan implementasi POS yang telah diaudit: response memakai canonical payload length-prefixed UTF-8 dan diverifikasi POS dengan ECDSA P-256 / `SHA256withECDSA`; adapter POS wajib mengikuti byte format aktual pada Bagian 4.2.
-- Key lifecycle, Root authorization, certificate format, dan rotation protocol tetap harus diselesaikan sebelum produksi. Algoritme/canonicalization untuk produk selain POS tidak boleh diasumsikan sama sebelum kontraknya disepakati.
+- Jika signing gagal atau trusted public key POS belum ter-provision (`PosTrustedKeyProvisioningGate`), error `SIGNING_UNAVAILABLE` (fail-closed).
+- Untuk kompatibilitas dengan implementasi POS yang telah diaudit: `signPosCanonicalResponse` menandatangani `canonicalResponseBytes` (length-prefixed UTF-8) memakai Android Keystore ECDSA P-256 / `SHA256withECDSA` format DER, kompatibel dengan `EcdsaQrSignatureVerifier` (`X.509 SPKI`) di POS. `SigningService.sign(...)` umum tetap fail-closed untuk produk/kontrak lain yang belum disetujui.
+- Key lifecycle, Root authorization, distribusi trusted SPKI key lintas aplikasi, dan rotation protocol tetap harus diselesaikan sebelum produksi. Algoritme/canonicalization untuk produk selain POS tidak boleh diasumsikan sama sebelum kontraknya disepakati.
 - Jangan membuat fallback unsigned response.
 
 ## 6. Error Contract

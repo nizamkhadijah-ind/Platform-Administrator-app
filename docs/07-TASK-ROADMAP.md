@@ -228,7 +228,8 @@
 - Plan/entitlement change hanya memengaruhi issuance baru; snapshot lama immutable.
 - Signing failure atau audit/commit failure rollback dan tidak menghasilkan QR sukses.
 - Suspend/revoke lisensi memiliki alasan, autentikasi ulang, audit, dan status history yang dapat ditelusuri.
-- POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature yang terverifikasi.
+- POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature dan provisioning trusted SPKI public key POS yang terverifikasi (`PosTrustedKeyProvisioningGate`).
+- Pada milestone M7-04B, `PosQrResponseCodec` (`POSQR-RES|v1|` length-prefixed UTF-8 16+3 fields), `SigningService.signPosCanonicalResponse` (`SHA256withECDSA` DER + X.509 SPKI), dan `IssuePosQrResponseUseCase` atomik diimplementasikan fail-closed dengan blokir eksplisit jika adapter belum `ENABLED` atau trusted key POS belum ter-provision.
 - Laundry adapter tetap disabled; tidak ada issuance Laundry.
 **Tes:** TC-11.
 
@@ -244,6 +245,7 @@
 - Ringkasan produk/tenant/device/challenge/status tampil sebelum keputusan.
 - Request expired/replay/malformed/binding mismatch ditolak.
 - Adapter nonaktif menampilkan status dan tidak menawarkan penerbitan.
+- Untuk `POS_PARFUM` yang valid dan lolos gerbang fail-closed + re-autentikasi PIN + commit atomik, UI menampilkan QR Response bitmap (`QrCodeBitmapEncoder`) dan wire `POSQR-RES|v1|` yang dapat disalin.
 - QR Response hanya tampil setelah transaksi dan signing berhasil.
 - Kamera tidak tersedia/izin ditolak memiliki fallback error yang jelas.
 **Tes:** TC-12.
@@ -310,11 +312,11 @@
 ## 4. Batas Implementasi yang Masih Menunggu Keputusan
 
 Task dapat membangun fondasi/interface, tetapi tidak boleh mengaktifkan fungsi produksi yang bergantung pada:
-- Algoritma signature, canonical serialization, envelope QR final dan key rotation POS.
+- Provisioning trusted public key X.509 SPKI ke POS (`PosTrustedKeyProvisioningGate`), aktivasi adapter `POS_PARFUM` produksi, dan key rotation POS.
 - Root authorization certificate/protocol.
 - Kontrak QR dan signed credit evidence Laundry.
 - Parameter KDF dan format backup envelope.
-- Identitas Android Admin App.
+- Identitas Android Admin App (telah ditetapkan: `com.sumberbarokah.adminapp`).
 - Kebijakan produk Laundry untuk demo/grace/expiry dan batas perangkat.
 
 Jika prasyarat tersebut belum tersedia, tandai bagian terkait [TERHALANG], jangan mengganti dengan asumsi atau fake key.

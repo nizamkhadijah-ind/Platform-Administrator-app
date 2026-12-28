@@ -7,7 +7,13 @@ import kotlinx.coroutines.flow.Flow
 
 interface LicenseRepository {
     suspend fun recordLicense(license: LicenseRecord): DomainResult<Unit>
+    suspend fun getLicenseById(id: String): DomainResult<LicenseRecord?>
     suspend fun getByLicenseId(licenseId: String): DomainResult<LicenseRecord?>
+    suspend fun getMaxSequenceForBinding(
+        productId: String,
+        tenantId: String,
+        deviceIdRef: String,
+    ): DomainResult<Long>
     fun observeAllLicenses(): Flow<List<LicenseRecord>>
     suspend fun countLicenses(): DomainResult<Int>
 

@@ -53,9 +53,27 @@ class LicenseRepositoryImpl @Inject constructor(
             licenseRecordDao.insert(license.toEntity())
         }
 
+    override suspend fun getLicenseById(id: String): DomainResult<LicenseRecord?> =
+        runStorageOperation("membaca detail lisensi") {
+            licenseRecordDao.getById(id)?.toDomain()
+        }
+
     override suspend fun getByLicenseId(licenseId: String): DomainResult<LicenseRecord?> =
         runStorageOperation("membaca lisensi") {
             licenseRecordDao.getByLicenseId(licenseId)?.toDomain()
+        }
+
+    override suspend fun getMaxSequenceForBinding(
+        productId: String,
+        tenantId: String,
+        deviceIdRef: String,
+    ): DomainResult<Long> =
+        runStorageOperation("membaca sequence lisensi terakhir") {
+            licenseRecordDao.getMaxSequenceForBinding(
+                productId = productId,
+                tenantId = tenantId,
+                deviceIdRef = deviceIdRef,
+            ) ?: 0L
         }
 
     override fun observeAllLicenses(): Flow<List<LicenseRecord>> =

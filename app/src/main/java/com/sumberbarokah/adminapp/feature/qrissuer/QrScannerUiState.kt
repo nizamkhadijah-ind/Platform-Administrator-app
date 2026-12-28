@@ -1,5 +1,9 @@
 package com.sumberbarokah.adminapp.feature.qrissuer
 
+import android.graphics.Bitmap
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
+import com.sumberbarokah.adminapp.domain.usecase.qr.PosIssuanceReadiness
 import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
 
 enum class CameraPermissionStatus {
@@ -15,6 +19,22 @@ enum class CameraHardwareState {
     UNAVAILABLE,
 }
 
+data class PosIssuedQrDisplay(
+    val wireResponse: String,
+    val qrBitmap: Bitmap,
+    val responseId: String,
+    val licenseId: String,
+    val tenantId: String,
+    val deviceId: String,
+    val planCode: String,
+    val subscriptionStatus: SubscriptionStatus,
+    val sequenceNumber: Long,
+    val keyId: String,
+    val validFromEpochMs: Long,
+    val validUntilEpochMs: Long,
+    val isIdempotentRetry: Boolean,
+)
+
 data class QrScannerUiState(
     val permissionStatus: CameraPermissionStatus = CameraPermissionStatus.UNKNOWN,
     val cameraState: CameraHardwareState = CameraHardwareState.INITIALIZING,
@@ -23,6 +43,16 @@ data class QrScannerUiState(
     val isProcessingScan: Boolean = false,
     val decodeErrorMessage: String? = null,
     val preview: QrScanPreview? = null,
+    val isCheckingPosReadiness: Boolean = false,
+    val posReadiness: PosIssuanceReadiness? = null,
+    val posReadinessErrorCode: DomainErrorCode? = null,
+    val posReadinessErrorMessage: String? = null,
+    val isIssuingPosQr: Boolean = false,
+    val showPosReauthDialog: Boolean = false,
+    val posReauthErrorMessage: String? = null,
+    val posIssuanceErrorCode: DomainErrorCode? = null,
+    val posIssuanceErrorMessage: String? = null,
+    val posIssuedQr: PosIssuedQrDisplay? = null,
 ) {
     val canAcceptCameraFrame: Boolean
         get() = permissionStatus == CameraPermissionStatus.GRANTED &&

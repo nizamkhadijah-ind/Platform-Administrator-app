@@ -148,30 +148,31 @@
 - [ ] Poin loyalitas tidak muncul sebagai credit lot.
 - [ ] Rekonsiliasi Laundry tidak aktif sebelum signed evidence contract tersedia.
 
-### TC-11 — Shared License Core and POS Adapter (T11)
-- [ ] License binding cocok dengan product/tenant/device.
+### TC-11 — Shared License Core and POS Adapter (T11 / M7-04B)
+- [ ] License binding cocok dengan product/tenant/device (`product_id` wire `pos-parfum-refill` terikat ke `POS_PARFUM`, dan `tenant_id` POS dipertahankan persis tanpa diganti `centralBusinessId`).
 - [ ] Sequence meningkat dan rollback ditolak.
-- [ ] Request yang sama tidak menghasilkan issuance/sequence ganda.
+- [ ] Request yang sama tidak menghasilkan issuance/sequence ganda (idempotent retry mengembalikan wire & sequence yang sama).
 - [ ] Expired/replay request ditolak.
-- [ ] Adapter disabled menolak issuance.
+- [ ] Adapter disabled atau `PosTrustedKeyProvisioningGate` belum ter-provision menolak issuance secara fail-closed (`ADAPTER_UNAVAILABLE` / `SIGNING_UNAVAILABLE`).
 - [ ] Signing gagal me-rollback license record, request state, dan audit transaction.
-- [ ] QR Response tidak dibuat jika kontrak produksi belum diverifikasi.
-- [ ] Payload POS diverifikasi terhadap fixture resmi POS sebelum production enablement.
-- [ ] Laundry adapter tetap disabled.
-- [ ] Eligibility recheck menolak tenant/device/product nonaktif, subscription tidak eligible, payment belum VERIFIED, batas perangkat terlampaui, atau key tidak aktif.
+- [ ] Canonical payload `POSQR-RES|v1|` memakai length-prefixed UTF-8 (16 field wajib + 3 field katalog opsional dalam urutan persis) dan signature ECDSA P-256 `SHA256withECDSA` DER terverifikasi dengan X.509 SPKI tanpa kebocoran private key.
+- [ ] Payload POS diverifikasi terhadap fixture resmi POS (`PosQrResponseCodecUnitTest`, `PosQrResponseIssuanceUnitTest`, `PosQrResponseTransactionTest`).
+- [ ] Laundry adapter tetap disabled; tidak ada issuance Laundry.
+- [ ] Eligibility recheck menolak tenant/device/product nonaktif, subscription tidak eligible, batas perangkat terlampaui, atau key tidak aktif.
 - [ ] Snapshot entitlement pada license record tidak berubah setelah plan diedit.
 - [ ] Kegagalan audit dalam transaksi issuance membatalkan issuance.
 
-### TC-12 — QR Issuer UI and Camera (T12)
+### TC-12 — QR Issuer UI and Camera (T12 / M7-04A & M7-04B)
 - [ ] Scan QR valid offline berhasil.
 - [ ] QR malformed/oversized/unsupported version ditolak.
 - [ ] QR expired/replay ditolak dengan pesan jelas.
 - [ ] Product/tenant/device mismatch ditolak.
 - [ ] Ringkasan request tampil sebelum tindakan admin.
-- [ ] Adapter Laundry menampilkan integrasi belum tersedia.
+- [ ] Adapter Laundry menampilkan integrasi belum tersedia (`DISABLED_PENDING_CONTRACT`) tanpa tombol penerbitan/signing.
+- [ ] Adapter POS menampilkan status blokir fail-closed bila gerbang trusted key / adapter belum terpenuhi.
 - [ ] Izin kamera ditolak ditangani tanpa crash.
 - [ ] Kamera tidak tersedia memiliki error/fallback yang jelas.
-- [ ] QR Response hanya tampil setelah signing dan commit sukses.
+- [ ] QR Response bitmap dan wire teks `POSQR-RES|v1|` hanya tampil setelah PIN reauth, signing, dan commit sukses.
 - [ ] Scan ulang request tidak menggandakan hak.
 
 ### TC-13 — License Management and Dashboard (T13)

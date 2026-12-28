@@ -294,4 +294,27 @@
     <string name="qr_status_identity_mismatch">Identitas tidak cocok</string>
     <string name="qr_status_unknown_product">Produk tidak dikenal</string>
     <string name="qr_status_invalid_request">Request tidak valid</string>
+    <string name="qr_pos_issuance_section_title">Penerbitan QR Response POS Parfum</string>
+    <string name="qr_pos_checking_readiness">Memeriksa kesiapan adapter, key aktif, binding, dan langganan POS…</string>
+    <string name="qr_pos_blocked_title">Penerbitan QR Response POS Diblokir (Fail-Closed)</string>
+    <string name="qr_pos_ready_summary">Paket %1$s (%2$s) • Sequence #%3$d • Key %4$s</string>
+    <string name="qr_pos_ready_idempotent">Request ini sudah terbit sebelumnya; pemindaian ulang akan mengembalikan QR Response identik tanpa menggandakan sequence.</string>
+    <string name="qr_pos_issue_button">Terbitkan &amp; Tandatangani QR Response POS</string>
+    <string name="qr_pos_reissue_idempotent_button">Tampilkan Ulang QR Response POS</string>
+    <string name="qr_pos_issuing_progress">Menandatangani payload &amp; menyimpan lisensi secara atomik…</string>
+    <string name="qr_pos_reauth_dialog_title">Autentikasi Ulang Administrator</string>
+    <string name="qr_pos_reauth_dialog_body">Masukkan PIN administrator untuk menandatangani QR Response POS (ECDSA P-256 / SHA256withECDSA) dan mencatat lisensi ke ledger.</string>
+    <string name="qr_pos_reauth_pin_label">PIN Administrator</string>
+    <string name="qr_pos_reauth_confirm">Tandatangani &amp; Terbitkan</string>
+    <string name="qr_pos_response_success_title">QR Response POS Siap Dipindai POS</string>
+    <string name="qr_pos_response_idempotent_badge">Idempotent Retry (Sequence tidak berubah)</string>
+    <string name="qr_pos_response_bitmap_desc">QR Response POS Parfum siap dipindai aplikasi kasir POS</string>
+    <string name="qr_pos_response_wire_label">Wire POSQR-RES|v1| (Siap Salin):</string>
+    <string name="qr_pos_copy_wire_button">Salin Wire QR Response</string>
+    <string name="qr_pos_wire_copied_notice">Wire POSQR-RES|v1| disalin ke papan klip.</string>
+    <string name="qr_pos_field_license_id">License ID</string>
+    <string name="qr_pos_field_sequence">Sequence Number</string>
+    <string name="qr_pos_field_key_id">Key ID</string>
+    <string name="qr_pos_field_plan">Paket &amp; Status</string>
+    <string name="qr_pos_field_validity">Berlaku Hingga</string>
 </resources>

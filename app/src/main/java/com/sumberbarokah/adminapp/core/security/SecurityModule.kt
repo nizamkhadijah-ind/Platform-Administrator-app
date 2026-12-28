@@ -41,6 +41,12 @@ abstract class SecurityModule {
         impl: PendingContractRootAuthorizationVerifier,
     ): RootAuthorizationVerifier
 
+    @Binds
+    @Singleton
+    abstract fun bindPosTrustedKeyProvisioningGate(
+        impl: PendingPosTrustedKeyProvisioningGate,
+    ): PosTrustedKeyProvisioningGate
+
     companion object {
         @Provides
         @Singleton

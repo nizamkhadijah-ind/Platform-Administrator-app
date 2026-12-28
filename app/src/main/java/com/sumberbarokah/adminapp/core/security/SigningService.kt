@@ -53,6 +53,21 @@ interface SigningService {
     ): DomainResult<SigningPayloadResult>
 
     /**
+     * Menandatangani canonical payload UTF-8 POS (`POSQR-RES|v1|`) menggunakan key Android Keystore
+     * aktif dengan ECDSA P-256 / `SHA256withECDSA` menghasilkan signature format DER Base64URL.
+     */
+    fun signPosCanonicalResponse(
+        keyId: String,
+        keystoreAlias: String,
+        canonicalPayload: ByteArray,
+    ): DomainResult<SigningPayloadResult> = DomainResult.Failure(
+        com.sumberbarokah.adminapp.domain.model.DomainError(
+            code = com.sumberbarokah.adminapp.domain.model.DomainErrorCode.SIGNING_UNAVAILABLE,
+            message = "Signing canonical POS QR Response belum tersedia pada layanan ini.",
+        ),
+    )
+
+    /**
      * Memverifikasi envelope otorisasi Root Key (interface-only; pending kontrak resmi).
      */
     fun verifyRootAuthorization(

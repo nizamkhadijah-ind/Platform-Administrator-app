@@ -96,7 +96,7 @@ class ParseQrRequestUseCase(
         PlatformProductIds.LAUNDRY_MANAGEMENT ->
             "Adapter LAUNDRY_MANAGEMENT tetap DISABLED_PENDING_CONTRACT dan signing tetap nonaktif. Belum ada mutasi tenant, device, atau QR Response."
         PlatformProductIds.POS_PARFUM ->
-            "Protokol POS_PARFUM terdeteksi dalam mode pratinjau. Signing dan penerbitan QR Response tetap nonaktif pada tahap M7-04A."
+            "Protokol POS_PARFUM (POSQR-REQ|v1|) terdeteksi. Penerbitan QR Response POS (POSQR-RES|v1|) bersifat fail-closed dan memerlukan adapter ENABLED, trusted key X.509 SPKI, binding aktif, serta re-autentikasi PIN."
         else ->
             "Tahap ini hanya memindai, memvalidasi, dan menampilkan pratinjau QR Request tanpa mutasi database maupun signing."
     }
