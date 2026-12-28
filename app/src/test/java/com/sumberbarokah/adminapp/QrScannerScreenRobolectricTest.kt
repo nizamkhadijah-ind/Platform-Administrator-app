@@ -2,6 +2,16 @@ package com.sumberbarokah.adminapp
 
 import android.app.Application
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Point
+import android.graphics.Rect
+import android.media.Image
+import android.os.Looper
+import androidx.camera.core.ImageInfo
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.impl.TagBundle
+import androidx.camera.core.impl.utils.ExifData
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,8 +20,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.barcode.common.internal.BarcodeSource
+import com.sumberbarokah.adminapp.core.qr.CameraFrameMedia
 import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
+import com.sumberbarokah.adminapp.core.qr.OfflineQrFrameProcessor
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
@@ -22,6 +37,7 @@ import com.sumberbarokah.adminapp.feature.qrissuer.CameraHardwareState
 import com.sumberbarokah.adminapp.feature.qrissuer.CameraPermissionStatus
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerScreen
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
@@ -37,10 +53,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class QrScannerScreenRobolectricTest {
 
     @get:Rule
@@ -252,5 +270,327 @@ class QrScannerScreenRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("qr_validation_status_label").assertTextContains("Identitas tidak cocok")
         composeRule.onNodeWithTag("qr_summary_status").assertTextContains("Identitas tidak cocok")
+    }
+
+    @Test
+    fun frameLifecycle_normalFrameStaysOpenUntilAsyncTaskCompletesAndClosesExactlyOnce() {
+        val frameBusy = AtomicBoolean(false)
+        val disposed = AtomicBoolean(false)
+        val scanEnabled = AtomicBoolean(true)
+        val scannedResults = mutableListOf<String>()
+        val decodeErrors = mutableListOf<String>()
+        val pendingTask = TaskCompletionSource<List<Barcode>>()
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { disposed.get() },
+            isScanEnabled = { scanEnabled.get() },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = ::mediaOrNull,
+            scanImage = { pendingTask.task },
+        )
+
+        val frame = FakeImageProxy(hasMedia = true)
+        processor.analyze(frame)
+
+        // Task masih berjalan asinkron: frameBusy tetap true dan ImageProxy belum ditutup.
+        assertTrue(frameBusy.get())
+        assertEquals(0, frame.closeCount)
+
+        // Frame kedua saat frameBusy aktif harus langsung ditutup tanpa mereset frameBusy.
+        val skippedBusyFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(skippedBusyFrame)
+        assertEquals(1, skippedBusyFrame.closeCount)
+        assertTrue(frameBusy.get())
+        assertEquals(0, frame.closeCount)
+
+        // Selesaikan Task ML Kit secara asinkron.
+        val wire = validLaundryWire()
+        pendingTask.setResult(listOf(Barcode(FakeBarcodeSource(wire))))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(wire), scannedResults)
+        assertTrue(decodeErrors.isEmpty())
+        assertEquals(1, frame.closeCount)
+        assertFalse(frameBusy.get())
+    }
+
+    @Test
+    fun frameLifecycle_skippedFramesWhenDisposedDisabledOrNullMediaImageAreClosedOnce() {
+        val frameBusy = AtomicBoolean(false)
+        val disposed = AtomicBoolean(false)
+        val scanEnabled = AtomicBoolean(true)
+        val scanCalls = AtomicInteger(0)
+        val scannedResults = mutableListOf<String>()
+        val decodeErrors = mutableListOf<String>()
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { disposed.get() },
+            isScanEnabled = { scanEnabled.get() },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = ::mediaOrNull,
+            scanImage = {
+                scanCalls.incrementAndGet()
+                TaskCompletionSource<List<Barcode>>().task
+            },
+        )
+
+        // 1. Scan disabled
+        scanEnabled.set(false)
+        val disabledFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(disabledFrame)
+        assertEquals(1, disabledFrame.closeCount)
+        assertFalse(frameBusy.get())
+
+        // 2. Disposed
+        scanEnabled.set(true)
+        disposed.set(true)
+        val disposedFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(disposedFrame)
+        assertEquals(1, disposedFrame.closeCount)
+        assertFalse(frameBusy.get())
+
+        // 3. mediaImage null via defaultExtractMedia (imageProxy.image == null)
+        disposed.set(false)
+        val defaultExtractorProcessor = OfflineQrFrameProcessor(
+            frameBusy = frameBusy,
+            isDisposed = { disposed.get() },
+            isScanEnabled = { scanEnabled.get() },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = OfflineQrFrameProcessor.Companion::defaultExtractMedia,
+            scanImage = {
+                scanCalls.incrementAndGet()
+                TaskCompletionSource<List<Barcode>>().task
+            },
+        )
+        val nullMediaFrame = FakeImageProxy(hasMedia = false)
+        defaultExtractorProcessor.analyze(nullMediaFrame)
+        assertEquals(1, nullMediaFrame.closeCount)
+        assertFalse(frameBusy.get())
+
+        assertEquals(0, scanCalls.get())
+        assertTrue(scannedResults.isEmpty())
+        assertTrue(decodeErrors.isEmpty())
+    }
+
+    @Test
+    fun frameLifecycle_syncInputImageFailure_resetsBusyClosesOnceAndAllowsNextFrame() {
+        val frameBusy = AtomicBoolean(false)
+        val scannedResults = mutableListOf<String>()
+        val decodeErrors = mutableListOf<String>()
+        var failInputImageConversion = true
+        val wire = validLaundryWire()
+
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { false },
+            isScanEnabled = { true },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = { _ ->
+                object : CameraFrameMedia<String> {
+                    override fun toInputImage(): String {
+                        if (failInputImageConversion) {
+                            throw IllegalArgumentException("InputImage.fromMediaImage failed synchronously")
+                        }
+                        return "frame-ready"
+                    }
+                }
+            },
+            scanImage = {
+                TaskCompletionSource<List<Barcode>>().apply {
+                    setResult(listOf(Barcode(FakeBarcodeSource(wire))))
+                }.task
+            },
+        )
+
+        val brokenFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(brokenFrame)
+
+        assertEquals(1, brokenFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(1, decodeErrors.size)
+        assertTrue(scannedResults.isEmpty())
+
+        // Frame berikutnya tetap dapat diproses setelah kegagalan sinkron InputImage.
+        failInputImageConversion = false
+        val nextFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(nextFrame)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, nextFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(listOf(wire), scannedResults)
+    }
+
+    @Test
+    fun frameLifecycle_syncProcessFailureAndAsyncTaskFailure_recoverWithoutLockingScanner() {
+        val frameBusy = AtomicBoolean(false)
+        val scannedResults = mutableListOf<String>()
+        val decodeErrors = mutableListOf<String>()
+        var mode = 0
+        val asyncFailureTask = TaskCompletionSource<List<Barcode>>()
+        val wire = validLaundryWire()
+
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { false },
+            isScanEnabled = { true },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = ::mediaOrNull,
+            scanImage = {
+                when (mode) {
+                    0 -> throw IllegalStateException("ML Kit process() sync failure")
+                    1 -> asyncFailureTask.task
+                    else -> TaskCompletionSource<List<Barcode>>().apply {
+                        setResult(listOf(Barcode(FakeBarcodeSource(wire))))
+                    }.task
+                }
+            },
+        )
+
+        // 1. barcodeScanner.process() melempar exception sinkron.
+        val syncFailFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(syncFailFrame)
+        assertEquals(1, syncFailFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(1, decodeErrors.size)
+
+        // 2. Task ML Kit gagal asinkron tetap membersihkan frame.
+        mode = 1
+        val asyncFailFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(asyncFailFrame)
+        assertTrue(frameBusy.get())
+        assertEquals(0, asyncFailFrame.closeCount)
+
+        asyncFailureTask.setException(RuntimeException("ML Kit async decode failed"))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, asyncFailFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(2, decodeErrors.size)
+
+        // 3. Frame berikutnya berhasil diproses setelah kegagalan sinkron & asinkron.
+        mode = 2
+        val recoveryFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(recoveryFrame)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, recoveryFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(listOf(wire), scannedResults)
+    }
+
+    @Test
+    fun frameLifecycle_disposedMidFlightAndCancellationException_cleanUpSafely() {
+        val frameBusy = AtomicBoolean(false)
+        val disposed = AtomicBoolean(false)
+        val scannedResults = mutableListOf<String>()
+        val decodeErrors = mutableListOf<String>()
+        val midFlightTask = TaskCompletionSource<List<Barcode>>()
+        var throwCancellation = false
+
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { disposed.get() },
+            isScanEnabled = { true },
+            onQrCodeScanned = { scannedResults += it },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = ::mediaOrNull,
+            scanImage = {
+                if (throwCancellation) {
+                    throw CancellationException("Coroutines cancelled")
+                }
+                midFlightTask.task
+            },
+        )
+
+        val midFlightFrame = FakeImageProxy(hasMedia = true)
+        processor.analyze(midFlightFrame)
+        assertTrue(frameBusy.get())
+        assertEquals(0, midFlightFrame.closeCount)
+
+        // Scanner di-dispose sebelum Task selesai -> callback UI tidak dipanggil, frame tetap bersih.
+        disposed.set(true)
+        midFlightTask.setResult(listOf(Barcode(FakeBarcodeSource(validLaundryWire()))))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, midFlightFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertTrue(scannedResults.isEmpty())
+        assertTrue(decodeErrors.isEmpty())
+
+        // CancellationException tidak boleh ditelan, namun tetap menutup frame dan mereset frameBusy.
+        disposed.set(false)
+        throwCancellation = true
+        val cancelledFrame = FakeImageProxy(hasMedia = true)
+        var caughtCancellation = false
+        try {
+            processor.analyze(cancelledFrame)
+        } catch (_: CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue(caughtCancellation)
+        assertEquals(1, cancelledFrame.closeCount)
+        assertFalse(frameBusy.get())
+    }
+
+    private fun mediaOrNull(proxy: ImageProxy): CameraFrameMedia<String>? {
+        val fake = proxy as? FakeImageProxy
+        if (fake != null && !fake.hasMedia) return null
+        return object : CameraFrameMedia<String> {
+            override fun toInputImage(): String = "frame-ready"
+        }
+    }
+
+    private class FakeImageProxy(
+        val hasMedia: Boolean,
+        private val rotationDegrees: Int = 0,
+    ) : ImageProxy {
+        var closeCount: Int = 0
+            private set
+
+        private val info = object : ImageInfo {
+            override fun getTagBundle(): TagBundle = TagBundle.emptyBundle()
+            override fun getTimestamp(): Long = 1L
+            override fun getRotationDegrees(): Int = rotationDegrees
+            override fun getSensorToBufferTransformMatrix(): Matrix = Matrix()
+            override fun populateExifData(exifBuilder: ExifData.Builder) {}
+        }
+
+        override fun close() {
+            closeCount++
+        }
+
+        override fun getCropRect(): Rect = Rect(0, 0, 4, 4)
+        override fun setCropRect(rect: Rect?) {}
+        override fun getFormat(): Int = ImageFormat.YUV_420_888
+        override fun getHeight(): Int = 4
+        override fun getWidth(): Int = 4
+        override fun getPlanes(): Array<ImageProxy.PlaneProxy> = emptyArray()
+        override fun getImageInfo(): ImageInfo = info
+        override fun getImage(): Image? = null
+    }
+
+    private class FakeBarcodeSource(
+        private val raw: String?,
+    ) : BarcodeSource {
+        override fun getFormat(): Int = Barcode.FORMAT_QR_CODE
+        override fun getBoundingBox(): Rect? = null
+        override fun getCornerPoints(): Array<Point>? = null
+        override fun getRawValue(): String? = raw
+        override fun getRawBytes(): ByteArray? = raw?.toByteArray()
+        override fun getDisplayValue(): String? = raw
+        override fun getValueType(): Int = Barcode.TYPE_TEXT
+        override fun getEmail(): Barcode.Email? = null
+        override fun getPhone(): Barcode.Phone? = null
+        override fun getSms(): Barcode.Sms? = null
+        override fun getWifi(): Barcode.WiFi? = null
+        override fun getUrl(): Barcode.UrlBookmark? = null
+        override fun getGeoPoint(): Barcode.GeoPoint? = null
+        override fun getCalendarEvent(): Barcode.CalendarEvent? = null
+        override fun getContactInfo(): Barcode.ContactInfo? = null
+        override fun getDriverLicense(): Barcode.DriverLicense? = null
     }
 }

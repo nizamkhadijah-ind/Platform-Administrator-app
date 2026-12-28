@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -17,10 +18,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -49,7 +52,6 @@ fun OfflineQrCameraPreview(
     val currentOnQrCodeScanned by rememberUpdatedState(onQrCodeScanned)
     val currentOnDecodeError by rememberUpdatedState(onDecodeError)
 
-    val frameBusy = remember { AtomicBoolean(false) }
     val previewView = remember(context) {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -60,6 +62,7 @@ fun OfflineQrCameraPreview(
     DisposableEffect(lifecycleOwner, retryTrigger) {
         val analysisExecutor = Executors.newSingleThreadExecutor()
         val disposed = AtomicBoolean(false)
+        val frameBusy = AtomicBoolean(false)
         var boundProvider: ProcessCameraProvider? = null
         var barcodeScanner: com.google.mlkit.vision.barcode.BarcodeScanner? = null
 
@@ -69,6 +72,15 @@ fun OfflineQrCameraPreview(
                 .build()
             val initializedScanner = BarcodeScanning.getClient(scannerOptions)
             barcodeScanner = initializedScanner
+            val frameProcessor = OfflineQrFrameProcessor<InputImage>(
+                frameBusy = frameBusy,
+                isDisposed = { disposed.get() },
+                isScanEnabled = { currentScanEnabled },
+                onQrCodeScanned = { raw -> currentOnQrCodeScanned(raw) },
+                onDecodeError = { message -> currentOnDecodeError(message) },
+                extractMedia = OfflineQrFrameProcessor.Companion::defaultExtractMedia,
+                scanImage = { inputImage -> initializedScanner.process(inputImage) },
+            )
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
 
             cameraProviderFuture.addListener(
@@ -77,7 +89,9 @@ fun OfflineQrCameraPreview(
                     try {
                         val cameraProvider = cameraProviderFuture.get()
                         if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
-                            currentOnCameraUnavailable("Kamera belakang tidak tersedia pada perangkat ini.")
+                            if (!disposed.get()) {
+                                currentOnCameraUnavailable("Kamera belakang tidak tersedia pada perangkat ini.")
+                            }
                             return@addListener
                         }
 
@@ -90,44 +104,7 @@ fun OfflineQrCameraPreview(
                             .build()
 
                         imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                            if (disposed.get() || !currentScanEnabled) {
-                                imageProxy.close()
-                                return@setAnalyzer
-                            }
-                            val mediaImage = imageProxy.image
-                            if (mediaImage == null) {
-                                imageProxy.close()
-                                return@setAnalyzer
-                            }
-                            if (!frameBusy.compareAndSet(false, true)) {
-                                imageProxy.close()
-                                return@setAnalyzer
-                            }
-
-                            val inputImage = InputImage.fromMediaImage(
-                                mediaImage,
-                                imageProxy.imageInfo.rotationDegrees,
-                            )
-                            initializedScanner.process(inputImage)
-                                .addOnSuccessListener { barcodes ->
-                                    if (!disposed.get() && currentScanEnabled) {
-                                        val firstRaw = barcodes
-                                            .firstOrNull { !it.rawValue.isNullOrEmpty() }
-                                            ?.rawValue
-                                        if (firstRaw != null) {
-                                            currentOnQrCodeScanned(firstRaw)
-                                        }
-                                    }
-                                }
-                                .addOnFailureListener {
-                                    if (!disposed.get()) {
-                                        currentOnDecodeError("Gagal membaca gambar QR dari kamera. Arahkan ulang ke kode QR.")
-                                    }
-                                }
-                                .addOnCompleteListener {
-                                    frameBusy.set(false)
-                                    imageProxy.close()
-                                }
+                            frameProcessor.analyze(imageProxy)
                         }
 
                         cameraProvider.unbindAll()
@@ -138,15 +115,25 @@ fun OfflineQrCameraPreview(
                             imageAnalysis,
                         )
                         boundProvider = cameraProvider
-                        currentOnCameraReady()
+                        if (!disposed.get()) {
+                            currentOnCameraReady()
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (_: Throwable) {
-                        currentOnCameraUnavailable("Kamera tidak dapat diakses atau sedang digunakan aplikasi lain.")
+                        if (!disposed.get()) {
+                            currentOnCameraUnavailable("Kamera tidak dapat diakses atau sedang digunakan aplikasi lain.")
+                        }
                     }
                 },
                 ContextCompat.getMainExecutor(context),
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
-            currentOnCameraUnavailable("Layanan kamera atau pemindai QR offline tidak tersedia pada perangkat ini.")
+            if (!disposed.get()) {
+                currentOnCameraUnavailable("Layanan kamera atau pemindai QR offline tidak tersedia pada perangkat ini.")
+            }
         }
 
         onDispose {
@@ -161,4 +148,117 @@ fun OfflineQrCameraPreview(
         factory = { previewView },
         modifier = modifier,
     )
+}
+
+internal interface CameraFrameMedia<out I> {
+    fun toInputImage(): I
+}
+
+internal class OfflineQrFrameProcessor<I>(
+    private val frameBusy: AtomicBoolean,
+    private val isDisposed: () -> Boolean,
+    private val isScanEnabled: () -> Boolean,
+    private val onQrCodeScanned: (String) -> Unit,
+    private val onDecodeError: (String) -> Unit,
+    private val extractMedia: (ImageProxy) -> CameraFrameMedia<I>?,
+    private val scanImage: (I) -> Task<List<Barcode>>,
+) {
+    fun analyze(imageProxy: ImageProxy) {
+        if (isDisposed() || !isScanEnabled()) {
+            safeClose(imageProxy)
+            return
+        }
+
+        val media = try {
+            extractMedia(imageProxy)
+        } catch (ce: CancellationException) {
+            safeClose(imageProxy)
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+        if (media == null) {
+            safeClose(imageProxy)
+            return
+        }
+
+        if (!frameBusy.compareAndSet(false, true)) {
+            safeClose(imageProxy)
+            return
+        }
+
+        val released = AtomicBoolean(false)
+        fun releaseFrameOnce() {
+            if (released.compareAndSet(false, true)) {
+                try {
+                    safeClose(imageProxy)
+                } finally {
+                    frameBusy.set(false)
+                }
+            }
+        }
+
+        var handedOffToTask = false
+        try {
+            val inputImage = media.toInputImage()
+            val task = scanImage(inputImage)
+            task
+                .addOnSuccessListener { barcodes ->
+                    if (!isDisposed() && isScanEnabled()) {
+                        val firstRaw = barcodes
+                            .firstOrNull { !it.rawValue.isNullOrEmpty() }
+                            ?.rawValue
+                        if (firstRaw != null) {
+                            onQrCodeScanned(firstRaw)
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    if (!isDisposed()) {
+                        onDecodeError(DECODE_ERROR_MESSAGE)
+                    }
+                }
+                .addOnCompleteListener {
+                    releaseFrameOnce()
+                }
+            handedOffToTask = true
+        } catch (ce: CancellationException) {
+            releaseFrameOnce()
+            throw ce
+        } catch (_: Throwable) {
+            releaseFrameOnce()
+            if (!isDisposed()) {
+                onDecodeError(DECODE_ERROR_MESSAGE)
+            }
+        } finally {
+            if (!handedOffToTask) {
+                releaseFrameOnce()
+            }
+        }
+    }
+
+    private fun safeClose(imageProxy: ImageProxy) {
+        try {
+            imageProxy.close()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Best-effort close so cleanup cannot throw over caller flow.
+        }
+    }
+
+    companion object {
+        const val DECODE_ERROR_MESSAGE =
+            "Gagal membaca gambar QR dari kamera. Arahkan ulang ke kode QR."
+
+        @OptIn(ExperimentalGetImage::class)
+        fun defaultExtractMedia(imageProxy: ImageProxy): CameraFrameMedia<InputImage>? {
+            val mediaImage = imageProxy.image ?: return null
+            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+            return object : CameraFrameMedia<InputImage> {
+                override fun toInputImage(): InputImage =
+                    InputImage.fromMediaImage(mediaImage, rotationDegrees)
+            }
+        }
+    }
 }
