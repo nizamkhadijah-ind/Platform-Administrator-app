@@ -18,6 +18,12 @@ interface PaymentAllocationDao {
     @Query("SELECT * FROM payment_allocations WHERE payment_id_ref = :paymentIdRef ORDER BY created_at ASC")
     fun observeByPayment(paymentIdRef: String): Flow<List<PaymentAllocationEntity>>
 
+    @Query("SELECT * FROM payment_allocations WHERE payment_id_ref = :paymentIdRef ORDER BY created_at ASC")
+    suspend fun getByPayment(paymentIdRef: String): List<PaymentAllocationEntity>
+
+    @Query("SELECT COALESCE(SUM(allocated_amount), 0) FROM payment_allocations WHERE payment_id_ref = :paymentIdRef")
+    suspend fun getAllocatedTotalForPayment(paymentIdRef: String): Long
+
     @Query("SELECT COUNT(*) FROM payment_allocations")
     suspend fun count(): Int
 }

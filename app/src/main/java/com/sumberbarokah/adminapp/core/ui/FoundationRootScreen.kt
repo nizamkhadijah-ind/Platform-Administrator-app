@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
@@ -67,6 +68,7 @@ fun FoundationRootScreen(
     onOpenDevices: (() -> Unit)? = null,
     onOpenPlans: (() -> Unit)? = null,
     onOpenSubscriptions: (() -> Unit)? = null,
+    onOpenPayments: (() -> Unit)? = null,
     onOpenQrScanner: (() -> Unit)? = null,
 ) {
     Scaffold(
@@ -345,6 +347,26 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.subscriptions_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenPayments != null) {
+                    OutlinedButton(
+                        onClick = onOpenPayments,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_payments_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.payments_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

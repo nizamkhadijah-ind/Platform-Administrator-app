@@ -36,6 +36,11 @@ class CreditRepositoryImpl @Inject constructor(
             creditLotDao.insert(lot.toEntity())
         }
 
+    override suspend fun getLotById(id: String): DomainResult<CreditLot?> =
+        runStorageOperation("membaca credit lot") {
+            creditLotDao.getById(id)?.toDomain()
+        }
+
     override suspend fun getLotByLotId(lotId: String): DomainResult<CreditLot?> =
         runStorageOperation("membaca credit lot") {
             creditLotDao.getByLotId(lotId)?.toDomain()

@@ -3,11 +3,17 @@ package com.sumberbarokah.adminapp.domain.repository
 import com.sumberbarokah.adminapp.domain.model.CreditAllocationPlan
 import com.sumberbarokah.adminapp.domain.model.CreditLedgerEntry
 import com.sumberbarokah.adminapp.domain.model.CreditLot
+import com.sumberbarokah.adminapp.domain.model.DomainError
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import kotlinx.coroutines.flow.Flow
 
 interface CreditRepository {
     suspend fun createLot(lot: CreditLot): DomainResult<Unit>
+    suspend fun getLotById(id: String): DomainResult<CreditLot?> =
+        DomainResult.Failure(
+            DomainError(DomainErrorCode.STORAGE_FAILURE, "getLotById belum diimplementasikan."),
+        )
     suspend fun getLotByLotId(lotId: String): DomainResult<CreditLot?>
     fun observeAllLots(): Flow<List<CreditLot>>
     suspend fun countLots(): DomainResult<Int>

@@ -12,6 +12,9 @@ interface CreditLotDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: CreditLotEntity)
 
+    @Query("SELECT * FROM credit_lots WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): CreditLotEntity?
+
     @Query("SELECT * FROM credit_lots WHERE lot_id = :lotId LIMIT 1")
     suspend fun getByLotId(lotId: String): CreditLotEntity?
 
