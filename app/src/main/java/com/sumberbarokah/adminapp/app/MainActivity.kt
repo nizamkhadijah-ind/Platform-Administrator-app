@@ -16,8 +16,16 @@ import com.sumberbarokah.adminapp.feature.products.ProductsScreen
 import com.sumberbarokah.adminapp.feature.products.ProductsViewModel
 import com.sumberbarokah.adminapp.feature.security.SecurityGateHost
 import com.sumberbarokah.adminapp.feature.security.SecurityViewModel
+import com.sumberbarokah.adminapp.feature.tenants.TenantsScreen
+import com.sumberbarokah.adminapp.feature.tenants.TenantsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+
+private enum class FoundationDestination {
+    ROOT,
+    PRODUCTS,
+    TENANTS,
+}
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -27,29 +35,35 @@ class MainActivity : ComponentActivity() {
 
     private val securityViewModel: SecurityViewModel by viewModels()
     private val productsViewModel: ProductsViewModel by viewModels()
+    private val tenantsViewModel: TenantsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             AdminAppTheme {
-                var showProducts by rememberSaveable { mutableStateOf(false) }
+                var destination by rememberSaveable { mutableStateOf(FoundationDestination.ROOT) }
 
                 SecurityGateHost(
                     viewModel = securityViewModel,
                 ) { onOpenSecuritySettings, onLockApp ->
-                    if (showProducts) {
-                        ProductsScreen(
+                    when (destination) {
+                        FoundationDestination.PRODUCTS -> ProductsScreen(
                             viewModel = productsViewModel,
-                            onNavigateBack = { showProducts = false },
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
-                    } else {
-                        FoundationRootScreen(
+                        FoundationDestination.TENANTS -> TenantsScreen(
+                            viewModel = tenantsViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
+                        FoundationDestination.ROOT -> FoundationRootScreen(
                             appInfo = appFoundationInfo,
                             onOpenSecuritySettings = onOpenSecuritySettings,
                             onLockApp = onLockApp,
-                            onOpenProducts = { showProducts = true },
+                            onOpenProducts = { destination = FoundationDestination.PRODUCTS },
+                            onOpenTenants = { destination = FoundationDestination.TENANTS },
                         )
                     }
                 }

@@ -54,6 +54,29 @@ data class Tenant(
     val updatedAt: Long,
 )
 
+data class TenantRelatedCounts(
+    val devicesCount: Int = 0,
+    val subscriptionsCount: Int = 0,
+    val paymentsCount: Int = 0,
+    val licenseRecordsCount: Int = 0,
+    val issuanceRequestsCount: Int = 0,
+    val creditLotsCount: Int = 0,
+    val creditLedgerCount: Int = 0,
+) {
+    val lifecycleHistoryCount: Int
+        get() = subscriptionsCount + licenseRecordsCount + issuanceRequestsCount +
+            creditLotsCount + creditLedgerCount
+
+    val hasLifecycleHistory: Boolean
+        get() = lifecycleHistoryCount > 0
+
+    val totalCount: Int
+        get() = devicesCount + paymentsCount + lifecycleHistoryCount
+
+    val hasAnyHistory: Boolean
+        get() = totalCount > 0
+}
+
 data class Device(
     val id: String,
     val deviceId: String,

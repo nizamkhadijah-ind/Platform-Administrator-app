@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
@@ -31,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +59,7 @@ fun FoundationRootScreen(
     onOpenSecuritySettings: (() -> Unit)? = null,
     onLockApp: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
+    onOpenTenants: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -254,6 +257,26 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.products_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenTenants != null) {
+                    OutlinedButton(
+                        onClick = onOpenTenants,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_tenants_registry_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Business,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.tenants_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
