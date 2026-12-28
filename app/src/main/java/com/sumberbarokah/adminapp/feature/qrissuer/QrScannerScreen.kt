@@ -1,0 +1,983 @@
+package com.sumberbarokah.adminapp.feature.qrissuer
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sumberbarokah.adminapp.R
+import com.sumberbarokah.adminapp.core.qr.OfflineQrCameraPreview
+import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
+import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
+import com.sumberbarokah.adminapp.core.ui.theme.AdminInfoContainer
+import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
+import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
+import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
+import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
+import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Layar pemindaian & pratinjau QR Request offline (M7-04A).
+ *
+ * Tahap ini hanya memindai, mem-parse, memvalidasi, dan menampilkan ringkasan aman QR Request.
+ * Tidak melakukan mutasi tenant/device, tidak mengaktifkan adapter Laundry, dan tidak menerbitkan
+ * atau menandatangani QR Response.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QrScannerScreen(
+    viewModel: QrScannerViewModel,
+    onNavigateBack: () -> Unit,
+    onLockApp: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var autoRequestedOnce by rememberSaveable { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val showRationale = findActivity(context)?.let {
+            ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA)
+        } ?: true
+        viewModel.onPermissionResult(granted = granted, shouldShowRationale = showRationale)
+    }
+
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        viewModel.syncPermissionGranted(granted)
+        if (!granted && !autoRequestedOnce) {
+            autoRequestedOnce = true
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
+                viewModel.syncPermissionGranted(granted)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler(onBack = onNavigateBack)
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("qr_scanner_scaffold"),
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(id = R.string.qr_scanner_screen_title),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("qr_scanner_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(id = R.string.cd_navigate_back),
+                        )
+                    }
+                },
+                actions = {
+                    if (onLockApp != null) {
+                        IconButton(
+                            onClick = onLockApp,
+                            modifier = Modifier.testTag("qr_scanner_lock_app_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = stringResource(id = R.string.cd_lock_app_now),
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            val isExpanded = maxWidth >= 840.dp
+
+            if (isExpanded) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    QrScannerCameraPane(
+                        uiState = uiState,
+                        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onOpenAppSettings = { openApplicationSettings(context) },
+                        onCameraReady = viewModel::onCameraReady,
+                        onCameraUnavailable = viewModel::onCameraUnavailable,
+                        onRetryCamera = viewModel::retryCamera,
+                        onQrScanned = { raw -> viewModel.onQrScanned(raw) },
+                        onDecodeError = viewModel::onDecodeError,
+                        onDismissDecodeError = viewModel::dismissDecodeError,
+                        modifier = Modifier
+                            .weight(0.48f)
+                            .fillMaxHeight(),
+                    )
+                    VerticalDivider(color = MaterialTheme.colorScheme.outline)
+                    QrScanPreviewPane(
+                        preview = uiState.preview,
+                        isProcessingScan = uiState.isProcessingScan,
+                        onRescan = viewModel::rescan,
+                        modifier = Modifier
+                            .weight(0.52f)
+                            .fillMaxHeight(),
+                    )
+                }
+            } else {
+                val activePreview = uiState.preview
+                if (activePreview != null) {
+                    QrScanPreviewPane(
+                        preview = activePreview,
+                        isProcessingScan = uiState.isProcessingScan,
+                        onRescan = viewModel::rescan,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    QrScannerCameraPane(
+                        uiState = uiState,
+                        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onOpenAppSettings = { openApplicationSettings(context) },
+                        onCameraReady = viewModel::onCameraReady,
+                        onCameraUnavailable = viewModel::onCameraUnavailable,
+                        onRetryCamera = viewModel::retryCamera,
+                        onQrScanned = { raw -> viewModel.onQrScanned(raw) },
+                        onDecodeError = viewModel::onDecodeError,
+                        onDismissDecodeError = viewModel::dismissDecodeError,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrScannerCameraPane(
+    uiState: QrScannerUiState,
+    onRequestPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onCameraReady: () -> Unit,
+    onCameraUnavailable: (String) -> Unit,
+    onRetryCamera: () -> Unit,
+    onQrScanned: (String) -> Unit,
+    onDecodeError: (String) -> Unit,
+    onDismissDecodeError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = AdminInfoContainer,
+                border = BorderStroke(1.dp, AdminInfo.copy(alpha = 0.25f)),
+                modifier = Modifier.testTag("qr_offline_preview_badge"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Security,
+                        contentDescription = null,
+                        tint = AdminInfo,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(id = R.string.qr_scanner_offline_boundary_badge),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AdminInfo,
+                    )
+                }
+            }
+
+            when (uiState.permissionStatus) {
+                CameraPermissionStatus.GRANTED -> {
+                    if (uiState.cameraState == CameraHardwareState.UNAVAILABLE) {
+                        QrCameraUnavailableCard(
+                            message = uiState.cameraErrorMessage
+                                ?: stringResource(id = R.string.qr_camera_unavailable_body),
+                            onRetry = onRetryCamera,
+                        )
+                    } else {
+                        QrLiveCameraCard(
+                            uiState = uiState,
+                            onCameraReady = onCameraReady,
+                            onCameraUnavailable = onCameraUnavailable,
+                            onQrScanned = onQrScanned,
+                            onDecodeError = onDecodeError,
+                        )
+                    }
+                }
+                CameraPermissionStatus.DENIED,
+                CameraPermissionStatus.PERMANENTLY_DENIED,
+                CameraPermissionStatus.UNKNOWN,
+                -> {
+                    QrPermissionRequiredCard(
+                        permanentlyDenied = uiState.permissionStatus == CameraPermissionStatus.PERMANENTLY_DENIED,
+                        onRequestPermission = onRequestPermission,
+                        onOpenSettings = onOpenAppSettings,
+                    )
+                }
+            }
+
+            uiState.decodeErrorMessage?.let { decodeError ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = AdminWarningContainer,
+                    border = BorderStroke(1.dp, AdminWarning.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_decode_error_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = stringResource(id = R.string.cd_warning_icon),
+                            tint = AdminWarning,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = decodeError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AdminWarning,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onDismissDecodeError,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(text = stringResource(id = R.string.action_close))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrLiveCameraCard(
+    uiState: QrScannerUiState,
+    onCameraReady: () -> Unit,
+    onCameraUnavailable: (String) -> Unit,
+    onQrScanned: (String) -> Unit,
+    onDecodeError: (String) -> Unit,
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(id = R.string.qr_viewfinder_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(id = R.string.qr_viewfinder_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .testTag("qr_camera_preview_box"),
+                contentAlignment = Alignment.Center,
+            ) {
+                OfflineQrCameraPreview(
+                    scanEnabled = uiState.canAcceptCameraFrame,
+                    retryTrigger = uiState.cameraRetryCount,
+                    onCameraReady = onCameraReady,
+                    onCameraUnavailable = onCameraUnavailable,
+                    onQrCodeScanned = onQrScanned,
+                    onDecodeError = onDecodeError,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                val frameColor = MaterialTheme.colorScheme.primary
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val reticleSize = size.minDimension * 0.64f
+                    val left = (size.width - reticleSize) / 2f
+                    val top = (size.height - reticleSize) / 2f
+                    drawRoundRect(
+                        color = frameColor,
+                        topLeft = Offset(left, top),
+                        size = Size(reticleSize, reticleSize),
+                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+                }
+
+                if (uiState.cameraState == CameraHardwareState.INITIALIZING) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = stringResource(id = R.string.qr_camera_initializing),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.isProcessingScan) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        modifier = Modifier.testTag("qr_processing_indicator"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = stringResource(id = R.string.qr_processing_payload),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrPermissionRequiredCard(
+    permanentlyDenied: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_permission_denied_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = AdminWarningContainer,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CameraAlt,
+                    contentDescription = null,
+                    tint = AdminWarning,
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .size(28.dp),
+                )
+            }
+            Text(
+                text = stringResource(id = R.string.qr_permission_required_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (permanentlyDenied) {
+                    stringResource(id = R.string.qr_permission_permanently_denied_body)
+                } else {
+                    stringResource(id = R.string.qr_permission_denied_body)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (permanentlyDenied) {
+                Button(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("qr_open_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(id = R.string.qr_open_app_settings),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onRequestPermission,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("qr_grant_camera_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(id = R.string.qr_grant_camera_permission),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrCameraUnavailableCard(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_camera_unavailable_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.WarningAmber,
+                contentDescription = stringResource(id = R.string.cd_warning_icon),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(32.dp),
+            )
+            Text(
+                text = stringResource(id = R.string.qr_camera_unavailable_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onRetry,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_retry_camera_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(id = R.string.action_retry),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrScanPreviewPane(
+    preview: QrScanPreview?,
+    isProcessingScan: Boolean,
+    onRescan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (isProcessingScan && preview == null) {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    if (preview == null) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .testTag("qr_preview_empty_state"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.QrCodeScanner,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .size(32.dp),
+                )
+            }
+            Text(
+                text = stringResource(id = R.string.qr_preview_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(id = R.string.qr_preview_empty_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+            .testTag("qr_preview_result_card"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            QrValidationStatusCard(preview = preview)
+
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.qr_summary_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    val notAvailable = stringResource(id = R.string.qr_value_unavailable)
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_product),
+                        value = preview.productDisplay ?: notAvailable,
+                        valueTag = "qr_summary_product",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_tenant_id),
+                        value = preview.tenantId ?: notAvailable,
+                        monospace = true,
+                        valueTag = "qr_summary_tenant_id",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_device_id),
+                        value = preview.deviceId ?: notAvailable,
+                        monospace = true,
+                        valueTag = "qr_summary_device_id",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_request_id),
+                        value = preview.requestId ?: notAvailable,
+                        monospace = true,
+                        valueTag = "qr_summary_request_id",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_issued_at),
+                        value = formatQrTimestamp(preview.issuedAtEpochMs),
+                        valueTag = "qr_summary_issued_at",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_expires_at),
+                        value = formatQrTimestamp(preview.expiresAtEpochMs),
+                        valueTag = "qr_summary_expires_at",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_validation_status),
+                        value = statusLabel(preview.status),
+                        valueTag = "qr_summary_status",
+                    )
+                }
+            }
+
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_adapter_boundary_notice"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = preview.adapterBoundaryNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Button(
+                onClick = onRescan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_rescan_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(id = R.string.qr_rescan_button),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrValidationStatusCard(preview: QrScanPreview) {
+    val visual = statusVisualSpec(preview.status)
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = visual.containerColor,
+        border = BorderStroke(1.dp, visual.contentColor.copy(alpha = 0.3f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_validation_status_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = visual.icon,
+                    contentDescription = null,
+                    tint = visual.contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = visual.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = visual.contentColor,
+                    modifier = Modifier.testTag("qr_validation_status_label"),
+                )
+            }
+            Text(
+                text = preview.statusMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = visual.contentColor,
+                modifier = Modifier.testTag("qr_validation_status_message"),
+            )
+            preview.errorCode?.let { code ->
+                Text(
+                    text = stringResource(id = R.string.qr_error_code_label, code.name),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = visual.contentColor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrSummaryRow(
+    label: String,
+    value: String,
+    monospace: Boolean = false,
+    valueTag: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = if (monospace) FontFamily.Monospace else null,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag(valueTag),
+        )
+    }
+}
+
+@Composable
+private fun formatQrTimestamp(epochMs: Long?): String {
+    if (epochMs == null || epochMs <= 0L) {
+        return stringResource(id = R.string.qr_value_unavailable)
+    }
+    val formatter = remember {
+        SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.forLanguageTag("id-ID"))
+    }
+    return formatter.format(Date(epochMs))
+}
+
+@Composable
+private fun statusLabel(status: QrValidationStatus): String = when (status) {
+    QrValidationStatus.VALID -> stringResource(id = R.string.qr_status_valid)
+    QrValidationStatus.EXPIRED -> stringResource(id = R.string.qr_status_expired)
+    QrValidationStatus.UNKNOWN_FORMAT -> stringResource(id = R.string.qr_status_unknown_format)
+    QrValidationStatus.IDENTITY_MISMATCH -> stringResource(id = R.string.qr_status_identity_mismatch)
+    QrValidationStatus.UNKNOWN_PRODUCT -> stringResource(id = R.string.qr_status_unknown_product)
+    QrValidationStatus.INVALID_REQUEST -> stringResource(id = R.string.qr_status_invalid_request)
+}
+
+@Composable
+private fun statusVisualSpec(status: QrValidationStatus): QrStatusVisual = when (status) {
+    QrValidationStatus.VALID -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_valid),
+        icon = Icons.Filled.CheckCircle,
+        containerColor = AdminSuccessContainer,
+        contentColor = AdminSuccess,
+    )
+    QrValidationStatus.EXPIRED -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_expired),
+        icon = Icons.Outlined.Schedule,
+        containerColor = AdminWarningContainer,
+        contentColor = AdminWarning,
+    )
+    QrValidationStatus.UNKNOWN_FORMAT -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_unknown_format),
+        icon = Icons.Outlined.ErrorOutline,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    )
+    QrValidationStatus.IDENTITY_MISMATCH -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_identity_mismatch),
+        icon = Icons.Outlined.Block,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    )
+    QrValidationStatus.UNKNOWN_PRODUCT -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_unknown_product),
+        icon = Icons.Outlined.WarningAmber,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    )
+    QrValidationStatus.INVALID_REQUEST -> QrStatusVisual(
+        label = stringResource(id = R.string.qr_status_invalid_request),
+        icon = Icons.Outlined.ErrorOutline,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    )
+}
+
+private data class QrStatusVisual(
+    val label: String,
+    val icon: ImageVector,
+    val containerColor: Color,
+    val contentColor: Color,
+)
+
+private fun findActivity(context: Context): Activity? {
+    var current: Context? = context
+    while (current is android.content.ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
+private fun openApplicationSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}

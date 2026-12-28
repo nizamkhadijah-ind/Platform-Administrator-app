@@ -1,0 +1,97 @@
+package com.sumberbarokah.adminapp.core.qr
+
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
+
+enum class QrProtocol(
+    val prefixToken: String,
+    val schemaVersion: String,
+    val wirePrefix: String,
+) {
+    POS_LEGACY_V1(
+        prefixToken = "POSQR-REQ",
+        schemaVersion = "v1",
+        wirePrefix = "POSQR-REQ|v1|",
+    ),
+    LAUNDRY_V1(
+        prefixToken = "SBQR-REQ",
+        schemaVersion = "v1",
+        wirePrefix = "SBQR-REQ|v1|",
+    ),
+}
+
+fun interface QrClock {
+    fun nowEpochMs(): Long
+}
+
+enum class QrValidationStatus {
+    VALID,
+    EXPIRED,
+    UNKNOWN_FORMAT,
+    IDENTITY_MISMATCH,
+    UNKNOWN_PRODUCT,
+    INVALID_REQUEST,
+}
+
+/**
+ * Ringkasan aman untuk pratinjau UI bahkan ketika validasi bisnis gagal (misal kedaluwarsa atau
+ * identitas tidak cocok). Tidak pernah menyimpan challenge mentah maupun device fingerprint mentah.
+ */
+data class QrSafeSummary(
+    val protocol: QrProtocol,
+    val schemaVersion: String,
+    val wireProductId: String,
+    val canonicalProductId: String,
+    val tenantId: String,
+    val deviceId: String,
+    val requestId: String,
+    val requestType: String,
+    val currentSequence: Long?,
+    val issuedAtEpochMs: Long?,
+    val expiresAtEpochMs: Long?,
+)
+
+data class ParsedQrRequest(
+    val protocol: QrProtocol,
+    val schemaVersion: String,
+    val requestId: String,
+    val challengeId: String,
+    val issuedAtEpochMs: Long,
+    val expiresAtEpochMs: Long,
+    val wireProductId: String,
+    val canonicalProductId: String,
+    val tenantId: String,
+    val deviceId: String,
+    val deviceFingerprint: String,
+    val requestType: String,
+    val currentSequence: Long,
+) {
+    fun toSafeSummary(): QrSafeSummary = QrSafeSummary(
+        protocol = protocol,
+        schemaVersion = schemaVersion,
+        wireProductId = wireProductId,
+        canonicalProductId = canonicalProductId,
+        tenantId = tenantId,
+        deviceId = deviceId,
+        requestId = requestId,
+        requestType = requestType,
+        currentSequence = currentSequence,
+        issuedAtEpochMs = issuedAtEpochMs,
+        expiresAtEpochMs = expiresAtEpochMs,
+    )
+
+    override fun toString(): String =
+        "ParsedQrRequest(protocol=$protocol, schemaVersion=$schemaVersion, product=$canonicalProductId, " +
+            "requestId=$requestId, tenantId=$tenantId, deviceId=$deviceId, requestType=$requestType, " +
+            "currentSequence=$currentSequence, challengeId=[REDACTED], deviceFingerprint=[REDACTED])"
+}
+
+sealed interface QrParseOutcome {
+    data class Valid(val request: ParsedQrRequest) : QrParseOutcome
+
+    data class Invalid(
+        val status: QrValidationStatus,
+        val errorCode: DomainErrorCode,
+        val message: String,
+        val safeSummary: QrSafeSummary? = null,
+    ) : QrParseOutcome
+}

@@ -16,6 +16,8 @@ import com.sumberbarokah.adminapp.feature.devices.DevicesScreen
 import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
 import com.sumberbarokah.adminapp.feature.products.ProductsScreen
 import com.sumberbarokah.adminapp.feature.products.ProductsViewModel
+import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerScreen
+import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerViewModel
 import com.sumberbarokah.adminapp.feature.security.SecurityGateHost
 import com.sumberbarokah.adminapp.feature.security.SecurityViewModel
 import com.sumberbarokah.adminapp.feature.tenants.TenantsScreen
@@ -28,6 +30,7 @@ private enum class FoundationDestination {
     PRODUCTS,
     TENANTS,
     DEVICES,
+    QR_SCANNER,
 }
 
 @AndroidEntryPoint
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private val productsViewModel: ProductsViewModel by viewModels()
     private val tenantsViewModel: TenantsViewModel by viewModels()
     private val devicesViewModel: DevicesViewModel by viewModels()
+    private val qrScannerViewModel: QrScannerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +71,11 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.QR_SCANNER -> QrScannerScreen(
+                            viewModel = qrScannerViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
                         FoundationDestination.ROOT -> FoundationRootScreen(
                             appInfo = appFoundationInfo,
                             onOpenSecuritySettings = onOpenSecuritySettings,
@@ -74,6 +83,7 @@ class MainActivity : ComponentActivity() {
                             onOpenProducts = { destination = FoundationDestination.PRODUCTS },
                             onOpenTenants = { destination = FoundationDestination.TENANTS },
                             onOpenDevices = { destination = FoundationDestination.DEVICES },
+                            onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
                         )
                     }
                 }
