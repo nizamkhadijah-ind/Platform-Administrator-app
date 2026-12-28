@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
+import com.sumberbarokah.adminapp.feature.devices.DevicesScreen
+import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
 import com.sumberbarokah.adminapp.feature.products.ProductsScreen
 import com.sumberbarokah.adminapp.feature.products.ProductsViewModel
 import com.sumberbarokah.adminapp.feature.security.SecurityGateHost
@@ -25,6 +27,7 @@ private enum class FoundationDestination {
     ROOT,
     PRODUCTS,
     TENANTS,
+    DEVICES,
 }
 
 @AndroidEntryPoint
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private val securityViewModel: SecurityViewModel by viewModels()
     private val productsViewModel: ProductsViewModel by viewModels()
     private val tenantsViewModel: TenantsViewModel by viewModels()
+    private val devicesViewModel: DevicesViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,12 +62,18 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.DEVICES -> DevicesScreen(
+                            viewModel = devicesViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
                         FoundationDestination.ROOT -> FoundationRootScreen(
                             appInfo = appFoundationInfo,
                             onOpenSecuritySettings = onOpenSecuritySettings,
                             onLockApp = onLockApp,
                             onOpenProducts = { destination = FoundationDestination.PRODUCTS },
                             onOpenTenants = { destination = FoundationDestination.TENANTS },
+                            onOpenDevices = { destination = FoundationDestination.DEVICES },
                         )
                     }
                 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
@@ -60,6 +61,7 @@ fun FoundationRootScreen(
     onLockApp: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
     onOpenTenants: (() -> Unit)? = null,
+    onOpenDevices: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -277,6 +279,26 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.tenants_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenDevices != null) {
+                    OutlinedButton(
+                        onClick = onOpenDevices,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_devices_registry_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Devices,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.devices_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

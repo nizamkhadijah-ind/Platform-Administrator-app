@@ -16,6 +16,9 @@ interface PlanEntitlementDao {
     suspend fun getById(id: String): PlanEntitlementEntity?
 
     @Query("SELECT * FROM plan_entitlements WHERE plan_id_ref = :planIdRef ORDER BY entitlement_key ASC")
+    suspend fun getByPlan(planIdRef: String): List<PlanEntitlementEntity>
+
+    @Query("SELECT * FROM plan_entitlements WHERE plan_id_ref = :planIdRef ORDER BY entitlement_key ASC")
     fun observeByPlan(planIdRef: String): Flow<List<PlanEntitlementEntity>>
 
     @Query("SELECT COUNT(*) FROM plan_entitlements")

@@ -15,6 +15,24 @@ interface DeviceBindingHistoryDao {
     @Query("SELECT * FROM device_binding_history WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): DeviceBindingHistoryEntity?
 
+    @Query(
+        """
+        SELECT * FROM device_binding_history
+        WHERE device_id_ref = :deviceIdRef OR related_device_id_ref = :deviceIdRef
+        ORDER BY occurred_at DESC, id DESC
+        """,
+    )
+    suspend fun getByDeviceRef(deviceIdRef: String): List<DeviceBindingHistoryEntity>
+
+    @Query(
+        """
+        SELECT * FROM device_binding_history
+        WHERE device_id_ref = :deviceIdRef OR related_device_id_ref = :deviceIdRef
+        ORDER BY occurred_at DESC, id DESC
+        """,
+    )
+    fun observeByDeviceRef(deviceIdRef: String): Flow<List<DeviceBindingHistoryEntity>>
+
     @Query("SELECT * FROM device_binding_history ORDER BY occurred_at DESC")
     fun observeAll(): Flow<List<DeviceBindingHistoryEntity>>
 

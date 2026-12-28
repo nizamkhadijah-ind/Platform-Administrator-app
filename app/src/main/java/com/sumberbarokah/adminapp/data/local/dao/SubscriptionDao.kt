@@ -15,6 +15,11 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions WHERE subscription_id = :subscriptionId LIMIT 1")
     suspend fun getBySubscriptionId(subscriptionId: String): SubscriptionEntity?
 
+    @Query(
+        "SELECT * FROM subscriptions WHERE product_id = :productId AND tenant_id = :tenantId ORDER BY valid_until DESC",
+    )
+    suspend fun getByProductAndTenant(productId: String, tenantId: String): List<SubscriptionEntity>
+
     @Query("SELECT * FROM subscriptions ORDER BY created_at DESC")
     fun observeAll(): Flow<List<SubscriptionEntity>>
 

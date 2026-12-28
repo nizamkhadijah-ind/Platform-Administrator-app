@@ -31,6 +31,11 @@ class PlanRepositoryImpl @Inject constructor(
             planDao.insert(plan.toEntity())
         }
 
+    override suspend fun getById(id: String): DomainResult<Plan?> =
+        runStorageOperation("membaca paket berdasarkan ID") {
+            planDao.getById(id)?.toDomain()
+        }
+
     override suspend fun getByPlanId(planId: String): DomainResult<Plan?> =
         runStorageOperation("membaca paket") {
             planDao.getByPlanId(planId)?.toDomain()
@@ -65,6 +70,11 @@ class PlanRepositoryImpl @Inject constructor(
     override suspend fun getEntitlementById(id: String): DomainResult<PlanEntitlement?> =
         runStorageOperation("membaca entitlement paket") {
             planEntitlementDao.getById(id)?.toDomain()
+        }
+
+    override suspend fun getEntitlementsByPlan(planIdRef: String): DomainResult<List<PlanEntitlement>> =
+        runStorageOperation("membaca daftar entitlement paket") {
+            planEntitlementDao.getByPlan(planIdRef).map { it.toDomain() }
         }
 
     override fun observeEntitlementsByPlan(planIdRef: String): Flow<List<PlanEntitlement>> =

@@ -4,6 +4,7 @@ import com.sumberbarokah.adminapp.data.local.dao.DeviceBindingHistoryDao
 import com.sumberbarokah.adminapp.data.local.dao.DeviceDao
 import com.sumberbarokah.adminapp.data.local.dao.ProductDao
 import com.sumberbarokah.adminapp.data.local.dao.TenantDao
+import com.sumberbarokah.adminapp.data.local.entity.DeviceStatus as DbDeviceStatus
 import com.sumberbarokah.adminapp.data.local.mapper.toDomain
 import com.sumberbarokah.adminapp.data.local.mapper.toEntity
 import com.sumberbarokah.adminapp.domain.model.Device
@@ -33,10 +34,55 @@ class DeviceRepositoryImpl @Inject constructor(
             deviceDao.insert(device.toEntity())
         }
 
+    override suspend fun insertIgnore(device: Device): DomainResult<Boolean> =
+        runStorageOperation("menyimpan perangkat secara idempotent") {
+            val product = productDao.getByProductId(device.productId)?.toDomain()
+            val tenant = tenantDao.getByTenantId(device.tenantId)?.toDomain()
+            val validation = DeviceValidator.validateForCreate(device, product, tenant)
+            if (validation is DomainResult.Failure) return validation
+            deviceDao.insertIgnore(device.toEntity()) != -1L
+        }
+
+    override suspend fun update(device: Device): DomainResult<Unit> =
+        runStorageOperation("memperbarui status perangkat") {
+            val rows = deviceDao.update(device.toEntity())
+            if (rows == 0) {
+                return DomainResult.Failure(
+                    DomainError(DomainErrorCode.NOT_FOUND, "Perangkat tidak ditemukan untuk diperbarui.", "id"),
+                )
+            }
+        }
+
     override suspend fun getById(id: String): DomainResult<Device?> =
         runStorageOperation("membaca perangkat") {
             deviceDao.getById(id)?.toDomain()
         }
+
+    override suspend fun getByBindingTuple(
+        productId: String,
+        tenantId: String,
+        deviceId: String,
+    ): DomainResult<Device?> = runStorageOperation("membaca binding perangkat") {
+        deviceDao.getByBindingTuple(productId, tenantId, deviceId)?.toDomain()
+    }
+
+    override suspend fun getAllByDeviceId(deviceId: String): DomainResult<List<Device>> =
+        runStorageOperation("mencari seluruh binding device_id") {
+            deviceDao.getAllByDeviceId(deviceId).map { it.toDomain() }
+        }
+
+    override suspend fun getByTenant(productId: String, tenantId: String): DomainResult<List<Device>> =
+        runStorageOperation("membaca perangkat tenant") {
+            deviceDao.getByTenant(productId, tenantId).map { it.toDomain() }
+        }
+
+    override suspend fun countActiveByBinding(productId: String, tenantId: String): DomainResult<Int> =
+        runStorageOperation("menghitung perangkat aktif tenant") {
+            deviceDao.countByBindingAndStatus(productId, tenantId, DbDeviceStatus.ACTIVE)
+        }
+
+    override fun observeById(id: String): Flow<Device?> =
+        deviceDao.observeById(id).map { it?.toDomain() }
 
     override fun observeAll(): Flow<List<Device>> =
         deviceDao.observeAll().map { entities -> entities.map { it.toDomain() } }
@@ -59,6 +105,11 @@ class DeviceRepositoryImpl @Inject constructor(
                     DomainError(DomainErrorCode.NOT_FOUND, "Perangkat asal tidak ditemukan.", "deviceIdRef"),
                 )
             }
+            if (history.relatedDeviceIdRef != null && deviceDao.getById(history.relatedDeviceIdRef) == null) {
+                return DomainResult.Failure(
+                    DomainError(DomainErrorCode.NOT_FOUND, "Perangkat terkait tidak ditemukan.", "relatedDeviceIdRef"),
+                )
+            }
             deviceBindingHistoryDao.insert(history.toEntity())
         }
 
@@ -66,6 +117,14 @@ class DeviceRepositoryImpl @Inject constructor(
         runStorageOperation("membaca histori binding perangkat") {
             deviceBindingHistoryDao.getById(id)?.toDomain()
         }
+
+    override suspend fun getBindingHistoryForDevice(deviceIdRef: String): DomainResult<List<DeviceBindingHistory>> =
+        runStorageOperation("membaca riwayat binding perangkat") {
+            deviceBindingHistoryDao.getByDeviceRef(deviceIdRef).map { it.toDomain() }
+        }
+
+    override fun observeBindingHistoryForDevice(deviceIdRef: String): Flow<List<DeviceBindingHistory>> =
+        deviceBindingHistoryDao.observeByDeviceRef(deviceIdRef).map { entities -> entities.map { it.toDomain() } }
 
     override fun observeAllBindingHistory(): Flow<List<DeviceBindingHistory>> =
         deviceBindingHistoryDao.observeAll().map { entities -> entities.map { it.toDomain() } }

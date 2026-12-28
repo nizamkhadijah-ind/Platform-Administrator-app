@@ -12,6 +12,9 @@ interface PlanDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PlanEntity)
 
+    @Query("SELECT * FROM plans WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PlanEntity?
+
     @Query("SELECT * FROM plans WHERE plan_id = :planId LIMIT 1")
     suspend fun getByPlanId(planId: String): PlanEntity?
 

@@ -37,6 +37,13 @@ class SubscriptionRepositoryImpl @Inject constructor(
             subscriptionDao.getBySubscriptionId(subscriptionId)?.toDomain()
         }
 
+    override suspend fun getByProductAndTenant(
+        productId: String,
+        tenantId: String,
+    ): DomainResult<List<Subscription>> = runStorageOperation("membaca subscription tenant") {
+        subscriptionDao.getByProductAndTenant(productId, tenantId).map { it.toDomain() }
+    }
+
     override fun observeAll(): Flow<List<Subscription>> =
         subscriptionDao.observeAll().map { entities -> entities.map { it.toDomain() } }
 
