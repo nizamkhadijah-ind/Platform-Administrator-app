@@ -11,6 +11,7 @@ import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.Payment
 import com.sumberbarokah.adminapp.domain.model.PaymentAllocation
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocationTargetType
 import com.sumberbarokah.adminapp.domain.repository.PaymentRepository
 import com.sumberbarokah.adminapp.domain.usecase.common.RelationValidator
 import kotlinx.coroutines.flow.Flow
@@ -87,6 +88,14 @@ class PaymentRepositoryImpl @Inject constructor(
     override suspend fun getAllocationsByPayment(paymentIdRef: String): DomainResult<List<PaymentAllocation>> =
         runStorageOperation("membaca daftar alokasi pembayaran") {
             paymentAllocationDao.getByPayment(paymentIdRef).map { it.toDomain() }
+        }
+
+    override suspend fun getAllocationsByTarget(
+        targetType: PaymentAllocationTargetType,
+        targetId: String,
+    ): DomainResult<List<PaymentAllocation>> =
+        runStorageOperation("membaca alokasi pembayaran menurut target") {
+            paymentAllocationDao.getByTarget(targetType.toEntity(), targetId).map { it.toDomain() }
         }
 
     override suspend fun getAllocatedTotalForPayment(paymentIdRef: String): DomainResult<Long> =

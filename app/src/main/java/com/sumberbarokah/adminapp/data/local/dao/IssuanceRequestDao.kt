@@ -15,6 +15,9 @@ interface IssuanceRequestDao {
     @Query("SELECT * FROM issuance_requests WHERE product_id = :productId AND request_id = :requestId LIMIT 1")
     suspend fun getByProductAndRequestId(productId: String, requestId: String): IssuanceRequestEntity?
 
+    @Query("SELECT * FROM issuance_requests WHERE product_id = :productId AND challenge_digest = :challengeDigest LIMIT 1")
+    suspend fun getByProductAndChallengeDigest(productId: String, challengeDigest: String): IssuanceRequestEntity?
+
     @Query("SELECT * FROM issuance_requests ORDER BY received_at DESC")
     fun observeAll(): Flow<List<IssuanceRequestEntity>>
 

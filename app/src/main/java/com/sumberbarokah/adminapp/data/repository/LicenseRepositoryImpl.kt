@@ -9,14 +9,16 @@ import com.sumberbarokah.adminapp.data.local.dao.SubscriptionDao
 import com.sumberbarokah.adminapp.data.local.dao.TenantDao
 import com.sumberbarokah.adminapp.data.local.mapper.toDomain
 import com.sumberbarokah.adminapp.data.local.mapper.toEntity
+import com.sumberbarokah.adminapp.domain.model.DomainError
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.IssuanceRequest
 import com.sumberbarokah.adminapp.domain.model.LicenseRecord
+import com.sumberbarokah.adminapp.domain.model.LicenseStatus
 import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
 import com.sumberbarokah.adminapp.domain.usecase.common.ProductValidator
 import com.sumberbarokah.adminapp.domain.usecase.common.RelationValidator
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -36,10 +38,10 @@ class LicenseRepositoryImpl @Inject constructor(
             val tenant = tenantDao.getByTenantId(license.tenantId)?.toDomain()
             val device = deviceDao.getById(license.deviceIdRef)?.toDomain()
             val subscription = license.subscriptionIdRef?.let { ref ->
-                subscriptionDao.observeAll().first().firstOrNull { it.id == ref }?.toDomain()
+                subscriptionDao.getById(ref)?.toDomain()
             }
             val plan = license.planIdRef?.let { ref ->
-                planDao.observeAll().first().firstOrNull { it.id == ref }?.toDomain()
+                planDao.getById(ref)?.toDomain()
             }
             val validation = RelationValidator.validateLicenseBinding(
                 license = license,
@@ -53,6 +55,16 @@ class LicenseRepositoryImpl @Inject constructor(
             licenseRecordDao.insert(license.toEntity())
         }
 
+    override suspend fun updateLicenseStatus(id: String, status: LicenseStatus): DomainResult<Unit> =
+        runStorageOperation("memperbarui status lisensi") {
+            val updatedRows = licenseRecordDao.updateStatus(id = id, status = status.toEntity())
+            if (updatedRows == 0) {
+                return DomainResult.Failure(
+                    DomainError(DomainErrorCode.NOT_FOUND, "Record lisensi tidak ditemukan.", "licenseId"),
+                )
+            }
+        }
+
     override suspend fun getLicenseById(id: String): DomainResult<LicenseRecord?> =
         runStorageOperation("membaca detail lisensi") {
             licenseRecordDao.getById(id)?.toDomain()
@@ -62,6 +74,29 @@ class LicenseRepositoryImpl @Inject constructor(
         runStorageOperation("membaca lisensi") {
             licenseRecordDao.getByLicenseId(licenseId)?.toDomain()
         }
+
+    override suspend fun getLicenseHistory(
+        tenantId: String,
+        deviceIdRef: String?,
+    ): DomainResult<List<LicenseRecord>> =
+        runStorageOperation("membaca riwayat lisensi") {
+            val entities = if (deviceIdRef.isNullOrBlank()) {
+                licenseRecordDao.getByTenant(tenantId)
+            } else {
+                licenseRecordDao.getByTenantAndDevice(tenantId, deviceIdRef)
+            }
+            entities.map { it.toDomain() }
+        }
+
+    override fun observeLicensesByTenant(
+        tenantId: String,
+        deviceIdRef: String?,
+    ): Flow<List<LicenseRecord>> =
+        if (deviceIdRef.isNullOrBlank()) {
+            licenseRecordDao.observeByTenant(tenantId)
+        } else {
+            licenseRecordDao.observeByTenantAndDevice(tenantId, deviceIdRef)
+        }.map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun getMaxSequenceForBinding(
         productId: String,
@@ -86,8 +121,8 @@ class LicenseRepositoryImpl @Inject constructor(
         runStorageOperation("memvalidasi dan mencatat issuance request") {
             val product = productDao.getByProductId(request.productId)?.toDomain()
                 ?: return DomainResult.Failure(
-                    com.sumberbarokah.adminapp.domain.model.DomainError(
-                        com.sumberbarokah.adminapp.domain.model.DomainErrorCode.NOT_FOUND,
+                    DomainError(
+                        DomainErrorCode.NOT_FOUND,
                         "Produk ${request.productId} tidak ditemukan.",
                         "productId",
                     ),
@@ -97,16 +132,16 @@ class LicenseRepositoryImpl @Inject constructor(
 
             val tenant = tenantDao.getByTenantId(request.tenantId)?.toDomain()
                 ?: return DomainResult.Failure(
-                    com.sumberbarokah.adminapp.domain.model.DomainError(
-                        com.sumberbarokah.adminapp.domain.model.DomainErrorCode.NOT_FOUND,
+                    DomainError(
+                        DomainErrorCode.NOT_FOUND,
                         "Tenant ${request.tenantId} tidak ditemukan.",
                         "tenantId",
                     ),
                 )
             if (tenant.productId != product.productId) {
                 return DomainResult.Failure(
-                    com.sumberbarokah.adminapp.domain.model.DomainError(
-                        com.sumberbarokah.adminapp.domain.model.DomainErrorCode.BINDING_MISMATCH,
+                    DomainError(
+                        DomainErrorCode.BINDING_MISMATCH,
                         "product_id issuance request tidak cocok dengan tenant.",
                         "productId",
                     ),
@@ -121,6 +156,14 @@ class LicenseRepositoryImpl @Inject constructor(
     ): DomainResult<IssuanceRequest?> =
         runStorageOperation("membaca issuance request") {
             issuanceRequestDao.getByProductAndRequestId(productId, requestId)?.toDomain()
+        }
+
+    override suspend fun getIssuanceRequestByChallengeDigest(
+        productId: String,
+        challengeDigest: String,
+    ): DomainResult<IssuanceRequest?> =
+        runStorageOperation("membaca challenge digest issuance request") {
+            issuanceRequestDao.getByProductAndChallengeDigest(productId, challengeDigest)?.toDomain()
         }
 
     override fun observeAllIssuanceRequests(): Flow<List<IssuanceRequest>> =

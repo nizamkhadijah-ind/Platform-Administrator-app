@@ -5,6 +5,7 @@ import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.Payment
 import com.sumberbarokah.adminapp.domain.model.PaymentAllocation
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocationTargetType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -30,6 +31,10 @@ interface PaymentRepository {
         DomainResult.Failure(
             DomainError(DomainErrorCode.STORAGE_FAILURE, "getAllocationsByPayment belum diimplementasikan."),
         )
+    suspend fun getAllocationsByTarget(
+        targetType: PaymentAllocationTargetType,
+        targetId: String,
+    ): DomainResult<List<PaymentAllocation>> = DomainResult.Success(emptyList())
     suspend fun getAllocatedTotalForPayment(paymentIdRef: String): DomainResult<Long> =
         DomainResult.Failure(
             DomainError(DomainErrorCode.STORAGE_FAILURE, "getAllocatedTotalForPayment belum diimplementasikan."),
