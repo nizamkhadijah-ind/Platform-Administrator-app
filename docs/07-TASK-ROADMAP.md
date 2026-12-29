@@ -391,15 +391,16 @@ Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. AP
 - Wrong-device, altered key, altered AAD, ciphertext/tag tampering, replay, expiry, invalid signature, pairing mismatch, dan retry idempotency diuji.
 - Secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` belum dibuat/dipasang sebelum seluruh acceptance di kedua repo lulus.
 
-## P2-A — Bootstrap Kunci Katalog Administrator
+## P2-A — Tanam Kunci Katalog pada APK Administrator
 
-**Prasyarat:** Admin P2 device-binding dan POS CI catalog pipeline telah tersedia.
-**Target file:** Android Keystore catalog provisioning key provider; layar ekspor public key/fingerprint; import envelope via Storage Access Framework; encrypted local key store; unit/instrumentation tests.
+**Prasyarat:** Admin P2 device-binding dan POS envelope unwrap telah tersedia; kontrak kriptografi P2 v2 sudah diterapkan.
+**Target file:** konfigurasi Gradle/build type Administrator; workflow GitHub Actions Administrator; provider kunci katalog tertanam; issuer envelope; unit/instrumentation tests.
 **Acceptance Criteria:**
-- Admin membuat ECDH P-256 provisioning key pair non-exportable dan menampilkan hanya public SPKI + SHA-256 fingerprint.
-- Admin mengimpor provisioning envelope dari file; memvalidasi versi, fingerprint tujuan, product/catalog version, asset hash, GCM tag, dan panjang plaintext tepat 32 byte.
-- AES catalog key disimpan sebagai ciphertext lokal yang dienkripsi dengan AES key terpisah dari Android Keystore; plaintext hanya transient in-memory.
-- Issuer dapat membaca key secara transient untuk membungkusnya ke device POS; buffer dibersihkan best-effort.
-- Tidak ada catalog AES key di Room/DataStore/SharedPreferences/file backup/log/source/APK; backup tidak mengekspor key atau provisioning private key.
-- Import envelope salah perangkat, salah versi, tampered, atau rusak ditolak tanpa mengubah key aktif.
-- Tidak ada catalog AES secret atau secret Actions yang dimasukkan ke repositori Administrator.
+- Build Release Administrator mensyaratkan secret Actions `ADMIN_CATALOG_PRODUCTION_KEY_B64` valid Base64 dengan hasil tepat 32 byte; build gagal tertutup jika hilang/tidak valid.
+- Nilai kunci ditanam hanya pada APK Administrator melalui generated build input; tidak masuk Git, source statis, log, BuildConfig yang tercetak, atau artifact perantara yang diunggah.
+- APK Administrator dapat menggunakan kunci untuk membuat envelope ECDH P-256 + HKDF-SHA256 + AES-256-GCM bagi perangkat POS yang telah terautentikasi.
+- QR tidak pernah memuat kunci plaintext; POS tetap membuka envelope hanya pada perangkat yang memiliki request private key yang cocok.
+- Tidak ada kunci katalog plaintext di Room, DataStore, SharedPreferences, backup, atau log.
+- Test memastikan kunci hilang/salah panjang, fingerprint katalog tidak cocok, metadata salah, GCM tampering, wrong-device, replay, dan expiry ditolak.
+- Dokumentasi menyatakan eksplisit risiko ekstraksi kunci dari APK Administrator diterima untuk MVP; jangan mengklaim kunci tidak dapat diekstrak.
+- Tidak ada import provisioning envelope, provisioning key pair Admin, atau artifact provisioning.
