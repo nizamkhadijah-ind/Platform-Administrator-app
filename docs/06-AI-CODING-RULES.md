@@ -82,7 +82,7 @@
 1. Gunakan hanya AES-256-GCM dengan Argon2id parameter tetap: 19 MiB, 2 iterations, parallelism 1, output 32 byte; salt 16 byte, nonce 12 byte, tag 16 byte.
 2. Jangan membuat algoritma kriptografi, KDF, envelope, parser, atau primitive sendiri. Gunakan library Argon2id Android/JVM yang terpelihara; periksa Gradle/minSdk dan kompatibilitas sebelum memilih versi. Jangan mengarang versi dependency.
 3. Jangan mengubah/menurunkan parameter KDF, cipher, ukuran salt/nonce/tag, atau batas envelope tanpa persetujuan pemilik.
-4. Header envelope wajib diautentikasi sebagai AES-GCM AAD. Tolak algoritma/parameter/versi/ukuran tidak dikenal sebelum alokasi besar.
+4. Envelope wajib memakai magic `SBADM-BKP`; header maksimum 4 KiB dan file maksimum 512 MiB. Seluruh header wajib diautentikasi sebagai AES-GCM AAD. Tolak algoritma/parameter/versi/ukuran tidak dikenal sebelum alokasi besar.
 5. Password, derived key, plaintext snapshot, private key, dan secret tidak boleh disimpan permanen, dikirim ke log, atau dimasukkan ke backup. Bersihkan buffer/file sementara secepat mungkin.
 6. Jangan menyalin database utama ketika WAL masih memiliki transaksi committed yang belum di-checkpoint. Gunakan snapshot SQLite konsisten dan barrier transaksi.
 7. Restore tidak boleh mengganti database aktif sebelum autentikasi GCM, kompatibilitas, SQLite integrity_check, dan foreign_key_check berhasil.
