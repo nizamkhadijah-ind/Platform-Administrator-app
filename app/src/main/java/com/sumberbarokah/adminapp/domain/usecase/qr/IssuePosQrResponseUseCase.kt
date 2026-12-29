@@ -94,7 +94,7 @@ data class PosQrIssuanceResult(
  * idempotency/anti-replay, signing fail-closed, dan audit ke `LicenseCore` + `PosParfumAdapter`.
  */
 class IssuePosQrResponseUseCase(
-    multiProductQrParser: MultiProductQrParser,
+    private val multiProductQrParser: MultiProductQrParser,
     productRepository: ProductRepository,
     tenantRepository: TenantRepository,
     deviceRepository: DeviceRepository,
@@ -111,7 +111,7 @@ class IssuePosQrResponseUseCase(
     reauthClockEpochMs: () -> Long = System::currentTimeMillis,
     uuidGenerator: () -> String = { UUID.randomUUID().toString() },
     paymentRepository: PaymentRepository? = null,
-    catalogKeyProvider: CatalogKeyProvider? = null,
+    private val catalogKeyProvider: CatalogKeyProvider? = null,
 ) {
     private val licenseCore = LicenseCore(
         multiProductQrParser = multiProductQrParser,
@@ -253,6 +253,12 @@ class IssuePosQrResponseUseCase(
                 ),
             )
             is QrParseOutcome.Valid -> outcome.request
+            else -> return DomainResult.Failure(
+                com.sumberbarokah.adminapp.domain.model.DomainError(
+                    code = com.sumberbarokah.adminapp.domain.model.DomainErrorCode.VALIDATION_ERROR,
+                    message = "Hasil parser QR POS tidak dapat diproses.",
+                ),
+            )
         }
         if (parsed.protocol != QrProtocol.POS_V2 ||
             parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
@@ -267,8 +273,10 @@ class IssuePosQrResponseUseCase(
                 ),
             )
         }
-        val expectedKeyFingerprint = (catalogKeyProvider?.getMetadata() as? DomainResult.Success)
-            ?.value?.fingerprintSha256
+        val expectedKeyFingerprint = when (val metadata = catalogKeyProvider?.getMetadata()) {
+            is DomainResult.Success -> metadata.value.fingerprintSha256
+            else -> null
+        }
         val params = PosCatalogEnvelopeIssuanceParams(
             recipientEcdhPublicKeySpkiB64Url = parsed.requestEcdhPublicKeySpkiB64,
             deviceSigningKeyFingerprintSha256 = parsed.deviceSigningKeyFingerprintSha256,
