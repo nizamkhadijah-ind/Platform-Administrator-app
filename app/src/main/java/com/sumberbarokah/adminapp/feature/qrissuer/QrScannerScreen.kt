@@ -906,6 +906,7 @@ private fun QrScanPreviewPane(
                 PosQrBindingSection(
                     uiState = uiState,
                     onRegisterAndBindPos = onRegisterAndBindPos,
+                    onPairingCodeConfirmed = onPairingCodeConfirmed,
                     onRequestAuthorizePosDevice = onRequestAuthorizePosDevice,
                 )
                 PosQrIssuanceSection(
@@ -941,6 +942,7 @@ private fun QrScanPreviewPane(
 private fun PosQrBindingSection(
     uiState: QrScannerUiState,
     onRegisterAndBindPos: (String) -> Unit,
+    onPairingCodeConfirmed: (Boolean) -> Unit,
     onRequestAuthorizePosDevice: () -> Unit,
 ) {
     val inspection = uiState.posBindingInspection
@@ -1117,7 +1119,7 @@ private fun PosQrBindingSection(
                                 .testTag("qr_pos_tenant_display_name_input"),
                         )
                     }
-                    if (!preview.pairingCode.isNullOrBlank()) {
+                    if (!uiState.preview?.pairingCode.isNullOrBlank()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
