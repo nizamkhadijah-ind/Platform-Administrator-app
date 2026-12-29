@@ -263,9 +263,11 @@
 - Suspend/revoke sesuai kebijakan, alasan, autentikasi ulang, audit; perubahan status dan issuance lama tetap dapat ditelusuri.
 - Halaman Audit menyediakan pencarian teks lokal, filter entity/action/outcome/rentang waktu, pagination, detail event, serta tampilan before/after dari metadata aman.
 - Audit UI read-only: tidak ada edit/delete; secret dan data sensitif tidak ditampilkan.
-- Dashboard menghitung data dari database lokal dan tidak mengarang status sinkronisasi.
+- Beranda (`DashboardScreen`) menghitung data dari database lokal, menampilkan `"Data tersimpan di perangkat"`, tidak mengarang status sinkronisasi, dan mengikuti urutan bagian: Header Beranda, Informasi penyimpanan lokal, Ringkasan Registrasi (`Produk`, `Usaha Terdaftar`, `Perangkat`), Status Lisensi, Langganan Aplikasi, Pembayaran, Kredit Mitra (terpisah dari langganan aplikasi), dan Riwayat Aktivitas Terbaru (maks. 5 item aktual + `Lihat Semua`).
+- Navigasi adaptif memakai Bottom Navigation (`< 840.dp`) dan Navigation Rail (`>= 840.dp`) dengan 5 menu (`Beranda`, `Aktivasi`, `Data Induk`, `Langganan`, `Lainnya`); konten Beranda memakai dua kolom pada tablet/layar lebar.
+- Seluruh label status di lapisan presentasi memakai bahasa Indonesia sesuai `docs/04-UI-UX-DESIGN.md` (ikon + teks, bukan warna saja) tanpa mengubah enum internal, database, atau kontrak API.
 - Histori issuance tidak dapat diedit/dihapus dari UI.
-- Empty/loading/error state Audit dan License ditangani.
+- State loading awal, refresh berlangsung, empty, data tersedia, dan error/kegagalan database pada Beranda, Audit, dan License ditangani.
 **Tes:** TC-13.
 
 ### T14 — Backup, Restore, and Administrator Recovery

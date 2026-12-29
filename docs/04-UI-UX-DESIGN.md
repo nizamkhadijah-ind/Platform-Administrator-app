@@ -76,21 +76,21 @@ Kontras teks harus memenuhi keterbacaan. Status tidak boleh dibedakan dengan war
 
 ## 3. Navigasi Utama
 
-Navigation rail (tablet `>= 840.dp`) / bottom navigation bar (ponsel) dengan urutan wajib 5 menu utama:
-1. Dashboard — Dashboard Ringkasan Lokal (halaman pertama saat aplikasi dibuka)
-2. Aktivasi — Scan QR Request (mempertahankan seluruh alur pemindaian & verifikasi QR)
-3. Data Induk:
-   - Product Registry
-   - Tenant Registry
-   - Device Registry
-   - Kelola Paket (Plans)
-4. Langganan:
-   - Kelola Subscription
-   - Pembayaran Manual & Alokasi (verifikasi administrator tetap terpisah dari aktivasi subscription)
-5. Lainnya (dua kategori expandable/collapsible, maksimal satu terbuka sekaligus):
+Navigation rail (tablet `>= 840.dp`) / bottom navigation bar (ponsel `< 840.dp`) dengan urutan wajib 5 menu utama:
+1. **Beranda** — Ringkasan data yang tersimpan di perangkat (halaman pertama saat aplikasi dibuka)
+2. **Aktivasi** — Scan QR Request (mempertahankan seluruh alur pemindaian & verifikasi QR)
+3. **Data Induk**:
+   - Daftar Produk
+   - Usaha Terdaftar
+   - Daftar Perangkat
+   - Kelola Paket
+4. **Langganan**:
+   - Kelola Langganan
+   - Pembayaran & Alokasi (verifikasi administrator tetap terpisah dari aktivasi langganan)
+5. **Lainnya** (dua kategori expandable/collapsible, maksimal satu terbuka sekaligus):
    - **Operasional Mitra**: Kredit Mitra Parfum (FEFO)
-   - **Keamanan & Pemeliharaan**: Manajemen Lisensi, Audit Log (Read-Only), Backup & Recovery
-   - Akses Pengaturan Keamanan & Kunci Aplikasi tersedia melalui ikon aksi di top bar (`Dashboard` dan `Lainnya`).
+   - **Keamanan & Pemeliharaan**: Manajemen Lisensi, Riwayat Aktivitas (Baca-Saja), Cadangan & Pemulihan
+   - Akses Pengaturan Keamanan & Kunci Aplikasi tersedia melalui ikon aksi di top bar (`Beranda` dan `Lainnya`).
 
 Halaman detail/sub-modul menyembunyikan navigasi bawah/rail agar tidak berkonflik dengan pola `TopAppBar` + navigasi kembali. Tidak ada menu ganda, dan perpindahan tab mempertahankan riwayat back stack serta formulir yang belum disimpan.
 
@@ -110,24 +110,44 @@ States:
 - Locked: tampilkan sisa waktu lockout bila ada.
 - Recovery required: hanya alur recovery resmi; jangan memberi bypass.
 
-### 4.2 Dashboard / Ringkasan
+### 4.2 Beranda / Ringkasan (T13)
 
-    Top bar: Platform Administrator       [Keamanan]
-    Status perangkat: Aktif | Offline-ready
-    ------------------------------------------------
-    Ringkasan
-    [Produk aktif] [Tenant aktif] [Perangkat aktif]
-    [Subscription aktif] [Pembayaran menunggu]
-    ------------------------------------------------
-    Aktivitas terbaru
-    [Event] [Waktu] [Status]
-    ------------------------------------------------
-    Peringatan
-    - Adapter produk belum siap
-    - Lisensi/perangkat perlu perhatian
-    - Backup terakhir
+Urutan wajib konten Beranda:
+1. **Header Beranda**: judul `Beranda`, tombol Muat Ulang, Keamanan, dan Kunci Aplikasi (masing-masing dengan deskripsi aksesibilitas dan target sentuh minimal 48dp).
+2. **Informasi penyimpanan lokal**: menampilkan `"Data tersimpan di perangkat"` serta waktu pembaruan terakhir tanpa istilah teknis `"Offline-first (tanpa backend)"`.
+3. **Ringkasan Registrasi**: tiga kartu sejajar — `Produk`, `Usaha Terdaftar`, `Perangkat` dengan angka utama tabular lebih menonjol daripada label dan rincian jumlah aktif/total.
+4. **Status Lisensi**: total tercatat, tombol `Buka`, serta badge ikon + teks untuk `Diterbitkan`, `Aktif`, `Ditangguhkan`, `Dicabut`, `Digantikan`.
+5. **Langganan Aplikasi**: total tercatat, tombol `Buka`, serta seluruh status `Aktif`, `Masa Tenggang`, `Kedaluwarsa`, `Uji Coba`, `Menunggu`, `Ditangguhkan`, `Dibatalkan`.
+6. **Pembayaran**: total tercatat, tombol `Buka`, serta status `Tercatat`, `Menunggu Verifikasi`, `Terverifikasi`, `Ditolak`, `Dibatalkan`.
+7. **Kredit Mitra**: deskripsi singkat pemisahan dari langganan aplikasi/lisensi/poin loyalitas, total tercatat, tombol `Buka`, serta status `Aktif`, `Habis`, `Kedaluwarsa`, `Dicabut`.
+8. **Riwayat Aktivitas Terbaru**: maksimal 5 aktivitas aktual dengan aktivitas, waktu, pelaku, alasan aman, status ikon + teks, dan tombol `Lihat Semua`.
 
-Dashboard hanya menampilkan ringkasan dan tautan. Jangan menjadikan dashboard sebagai tempat mengubah data kompleks. Angka dihitung dari database lokal.
+Pola layout adaptif Beranda:
+- Ponsel (`< 700.dp`): satu kolom vertikal scrollable, padding dan jarak utama `16.dp`.
+- Tablet / layar lebar (`>= 700.dp` pada panel konten di sebelah Navigation Rail): grid dua kolom berpasangan (`Status Lisensi` | `Langganan Aplikasi`, `Pembayaran` | `Kredit Mitra`) dengan tinggi kartu konsisten dan lebar konten maksimum `1120.dp`.
+
+Standar pemetaan label status bahasa Indonesia pada lapisan presentasi (enum internal, skema database, dan kontrak API tidak berubah):
+
+| Nilai Internal | Label UI |
+|---|---|
+| `ISSUED` | Diterbitkan |
+| `ACTIVE` | Aktif |
+| `SUSPENDED` | Ditangguhkan |
+| `REVOKED` | Dicabut |
+| `SUPERSEDED` | Digantikan |
+| `GRACE` | Masa Tenggang |
+| `EXPIRED` | Kedaluwarsa |
+| `TRIAL` | Uji Coba |
+| `PENDING` | Menunggu |
+| `CANCELLED` | Dibatalkan |
+| `EXHAUSTED` | Habis |
+| `RECORDED` | Tercatat |
+| `PENDING_VERIFICATION` | Menunggu Verifikasi |
+| `VERIFIED` | Terverifikasi |
+| `REJECTED` | Ditolak |
+| `VOIDED` | Dibatalkan |
+
+Beranda mendukung state: loading awal, refresh berlangsung (`LinearProgressIndicator` tanpa menyembunyikan data sebelumnya), data kosong, data tersedia, dan error/kegagalan database dengan tombol `Coba Lagi`. Beranda hanya menampilkan ringkasan dan tautan dari database lokal.
 
 ### 4.3 Product Registry
 

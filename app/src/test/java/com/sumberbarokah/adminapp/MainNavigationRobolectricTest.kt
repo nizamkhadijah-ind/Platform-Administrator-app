@@ -89,7 +89,7 @@ class MainNavigationRobolectricTest {
         assertTrue(masterDataBounds.left < subscriptionsBounds.left)
         assertTrue(subscriptionsBounds.left < moreBounds.left)
 
-        composeRule.onNodeWithText("Dashboard").assertIsDisplayed()
+        composeRule.onNodeWithText("Beranda").assertIsDisplayed()
         composeRule.onNodeWithText("Aktivasi").assertIsDisplayed()
         composeRule.onNodeWithText("Data Induk").assertIsDisplayed()
         composeRule.onNodeWithText("Langganan").assertIsDisplayed()
@@ -218,7 +218,7 @@ class MainNavigationRobolectricTest {
                 AdminNavigationShell(navState = navState) { destination ->
                     stateHolder.SaveableStateProvider(key = destination.name) {
                         when (destination) {
-                            AppDestination.DASHBOARD -> Text("Dashboard", modifier = Modifier.testTag("screen_DASHBOARD"))
+                            AppDestination.DASHBOARD -> Text("Beranda", modifier = Modifier.testTag("screen_DASHBOARD"))
                             AppDestination.ACTIVATION -> {
                                 var draft by rememberSaveable { mutableStateOf("") }
                                 OutlinedTextField(
