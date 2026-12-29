@@ -250,6 +250,7 @@ class QrScannerViewModel @Inject constructor(
                     it.copy(
                         isProcessingScan = false,
                         preview = preview,
+                        pairingCodeConfirmed = false,
                         isInspectingPosBinding = isEligiblePosPreview && bindPosTenantAndDeviceFromQrUseCase != null,
                         isCheckingPosReadiness = isEligiblePosPreview && issuePosQrResponseUseCase != null,
                     )
@@ -285,12 +286,19 @@ class QrScannerViewModel @Inject constructor(
         return true
     }
 
+    fun setPairingCodeConfirmed(confirmed: Boolean) {
+        _uiState.update { current ->
+            current.copy(pairingCodeConfirmed = confirmed)
+        }
+    }
+
     fun registerAndBindPosFromQr(
         tenantDisplayName: String = "",
         deviceLabel: String? = null,
     ) {
         val current = _uiState.value
         val preview = current.preview ?: return
+        if (!preview.pairingCode.isNullOrBlank() && !current.pairingCodeConfirmed) return
         if (preview.canonicalProductId != PlatformProductIds.POS_PARFUM ||
             preview.status != QrValidationStatus.VALID ||
             current.isBindingPosEntity ||
@@ -795,6 +803,7 @@ class QrScannerViewModel @Inject constructor(
                 isProcessingScan = false,
                 decodeErrorMessage = null,
                 preview = null,
+                pairingCodeConfirmed = false,
                 isInspectingPosBinding = false,
                 posBindingInspection = null,
                 isBindingPosEntity = false,
