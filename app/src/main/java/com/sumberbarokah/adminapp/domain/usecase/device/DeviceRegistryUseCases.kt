@@ -34,6 +34,7 @@ data class RegisterOrResolveDeviceRequest(
     val appVersion: String? = null,
     val contractVersion: String? = null,
     val validatedRequestId: String,
+    val signingPublicKeySpkiB64: String? = null,
 )
 
 data class RegisterOrResolveDeviceResponse(
@@ -316,6 +317,7 @@ class RegisterOrResolveDeviceUseCase(
                 revokedAt = null,
                 createdAt = now,
                 updatedAt = now,
+                signingPublicKeySpkiB64 = request.signingPublicKeySpkiB64,
             )
 
             val inserted = when (val res = deviceRepository.insertIgnore(newDevice)) {
@@ -329,8 +331,29 @@ class RegisterOrResolveDeviceUseCase(
                 } ?: return@runInTransaction DomainResult.Failure(
                     DomainError(DomainErrorCode.CONFLICT, "Konflik registrasi perangkat; silakan ulangi resolve."),
                 )
+                val requestedSigningKey = request.signingPublicKeySpkiB64
+                if (requestedSigningKey != null &&
+                    existing.signingPublicKeySpkiB64 != null &&
+                    existing.signingPublicKeySpkiB64 != requestedSigningKey
+                ) {
+                    return@runInTransaction DomainResult.Failure(
+                        DomainError(
+                            DomainErrorCode.BINDING_MISMATCH,
+                            "Kunci identitas perangkat berbeda dari kunci yang sudah terikat. Lakukan pemindahan perangkat resmi.",
+                            "deviceSigningKey",
+                        ),
+                    )
+                }
+                val pinnedExisting = if (requestedSigningKey != null && existing.signingPublicKeySpkiB64 == null) {
+                    existing.copy(signingPublicKeySpkiB64 = requestedSigningKey, updatedAt = clockEpochMs()).also {
+                        val updateResult = deviceRepository.update(it)
+                        if (updateResult is DomainResult.Failure) return@runInTransaction updateResult
+                    }
+                } else {
+                    existing
+                }
                 return@runInTransaction DomainResult.Success(
-                    Outcome.Resolved(RegisterOrResolveDeviceResponse(existing, resolvedExisting = true)),
+                    Outcome.Resolved(RegisterOrResolveDeviceResponse(pinnedExisting, resolvedExisting = true)),
                 )
             }
 
