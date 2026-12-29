@@ -91,6 +91,7 @@ data class Device(
     val revokedAt: Long?,
     val createdAt: Long,
     val updatedAt: Long,
+    val signingPublicKeySpkiB64: String? = null,
 )
 
 data class DeviceBindingHistory(
