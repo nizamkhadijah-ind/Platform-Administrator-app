@@ -417,12 +417,12 @@ Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. AP
 **Acceptance Criteria:**
 - Request v2 memuat stable device signing identity, ephemeral ECDH request public key, proof-of-possession, challenge, dan pairing code.
 - Admin memvalidasi signature, product/tenant/device, challenge, expiry, replay; pairing mismatch membatalkan proses tanpa binding.
-- Satu response v2 memuat claim aktivasi dan encrypted catalog key envelope hanya bila entitled.
+- Jika entitlement CENTRAL_CATALOG aktif, response v2 memuat claim aktivasi dan encrypted catalog key envelope. Jika tidak entitled, response v1 tanpa envelope dan tanpa plaintext key.
 - Envelope memakai ECDH P-256 + HKDF-SHA256 + AES-256-GCM serta AAD/field order kontrak.
 - Signature Admin mencakup seluruh canonical response.
 - POS memverifikasi seluruh claim/envelope sebelum commit; aktivasi + key application atomik bila katalog diwajibkan.
-- Tanpa entitlement katalog, aktivasi normal tetap selesai tanpa envelope.
+- POS hanya menerima response v1 untuk request v2 bila entitlement katalog tidak aktif; entitlement aktif wajib response v2 dengan envelope valid.
 - Tidak ada QR katalog terpisah, import file, provisioning artifact, plaintext catalog_key_b64, fallback plaintext, atau scan tambahan.
 - Wrong device, replay, pairing mismatch, tampering, expiry, signature invalid, dan key/fingerprint/hash/version mismatch ditolak fail-closed.
-- Retry idempoten; Laundry tetap DISABLED_PENDING_CONTRACT.
+- Retry request yang sama mengembalikan canonical response/signature tersimpan yang sama; tidak menggandakan durasi langganan atau sequence. Laundry tetap DISABLED_PENDING_CONTRACT.
 - Build, unit, dan interoperability tests kedua aplikasi lulus. E2E fisik belum dinyatakan lulus sebelum uji dua perangkat.
