@@ -48,6 +48,47 @@ jobs:
             -alias "$ANDROID_RELEASE_KEY_ALIAS" >/dev/null
           echo "Keystore format and configured alias validated."
 
+      - name: Validate embedded catalog key secret
+        shell: bash
+        env:
+          ADMIN_CATALOG_PRODUCTION_KEY_B64: ${{ secrets.ADMIN_CATALOG_PRODUCTION_KEY_B64 }}
+          EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT: ${{ vars.EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import hmac
+          import os
+          import re
+          import sys
+
+          raw = os.environ.get("ADMIN_CATALOG_PRODUCTION_KEY_B64", "").strip()
+          if not raw:
+              sys.exit("Missing GitHub Secret ADMIN_CATALOG_PRODUCTION_KEY_B64")
+          if len(raw) % 4 != 0 or not re.fullmatch(r"[A-Za-z0-9+/=]+", raw):
+              sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 is not valid standard Base64")
+          try:
+              decoded = base64.b64decode(raw, validate=True)
+          except Exception:
+              sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 could not be decoded")
+          if base64.b64encode(decoded).decode("ascii") != raw:
+              sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 is not canonical Base64")
+          if len(decoded) != 32:
+              sys.exit(f"ADMIN_CATALOG_PRODUCTION_KEY_B64 must decode to exact 32 bytes (got {len(decoded)})")
+
+          actual_fp = hashlib.sha256(decoded).hexdigest()
+          expected_fp = os.environ.get("EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT", "").strip().lower()
+          if expected_fp:
+              if not re.fullmatch(r"[0-9a-f]{64}", expected_fp):
+                  sys.exit("EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT must be 64 lowercase hex characters")
+              if not hmac.compare_digest(actual_fp, expected_fp):
+                  sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 SHA-256 fingerprint mismatch")
+              print("Catalog key SHA-256 fingerprint matched expected build variable.")
+
+          print("Catalog key format validated (32 bytes).")
+          PY
+
       - name: Build signed Release APK and AAB
         shell: bash
         env:
@@ -55,9 +96,12 @@ jobs:
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/admin-release.p12
+          ADMIN_CATALOG_PRODUCTION_KEY_B64: ${{ secrets.ADMIN_CATALOG_PRODUCTION_KEY_B64 }}
+          EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT: ${{ vars.EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT }}
         run: |
           set -euo pipefail
           : "${ANDROID_RELEASE_KEY_PASSWORD:?Missing GitHub Secret ANDROID_RELEASE_KEY_PASSWORD}"
+          : "${ADMIN_CATALOG_PRODUCTION_KEY_B64:?Missing GitHub Secret ADMIN_CATALOG_PRODUCTION_KEY_B64}"
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Verify APK signature

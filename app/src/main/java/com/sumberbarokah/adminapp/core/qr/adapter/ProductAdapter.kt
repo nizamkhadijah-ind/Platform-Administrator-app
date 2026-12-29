@@ -1,6 +1,8 @@
 package com.sumberbarokah.adminapp.core.qr.adapter
 
 import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
+import com.sumberbarokah.adminapp.core.qr.PosCatalogEnvelopeIssuanceParams
+import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelope
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
 import com.sumberbarokah.adminapp.core.qr.QrProtocol
@@ -37,6 +39,7 @@ data class AdapterIssuanceContext(
     val sequenceNumber: Long,
     val keyId: String,
     val catalogMetadata: PosCatalogMetadata? = null,
+    val catalogEnvelopeParams: PosCatalogEnvelopeIssuanceParams? = null,
 )
 
 data class AdapterCanonicalPayload(
@@ -46,6 +49,7 @@ data class AdapterCanonicalPayload(
     val contractVersion: String,
     val schemaVersion: Int,
     val posPayload: PosQrResponsePayload? = null,
+    val catalogEnvelope: PosCatalogKeyEnvelope? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -55,7 +59,8 @@ data class AdapterCanonicalPayload(
             entitlementSnapshotJson == other.entitlementSnapshotJson &&
             contractVersion == other.contractVersion &&
             schemaVersion == other.schemaVersion &&
-            posPayload == other.posPayload
+            posPayload == other.posPayload &&
+            catalogEnvelope == other.catalogEnvelope
     }
 
     override fun hashCode(): Int {
@@ -65,6 +70,7 @@ data class AdapterCanonicalPayload(
         result = 31 * result + contractVersion.hashCode()
         result = 31 * result + schemaVersion
         result = 31 * result + (posPayload?.hashCode() ?: 0)
+        result = 31 * result + (catalogEnvelope?.hashCode() ?: 0)
         return result
     }
 }

@@ -3,6 +3,7 @@ package com.sumberbarokah.adminapp.core.qr
 import com.sumberbarokah.adminapp.core.qr.adapter.LaundryAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.PosParfumAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapterRegistry
+import com.sumberbarokah.adminapp.core.security.CatalogKeyProvider
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.core.security.SigningService
 import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
@@ -61,7 +62,11 @@ object QrModule {
     @Singleton
     fun providePosParfumAdapter(
         posTrustedKeyProvisioningGate: PosTrustedKeyProvisioningGate,
-    ): PosParfumAdapter = PosParfumAdapter(posTrustedKeyProvisioningGate)
+        catalogKeyProvider: CatalogKeyProvider,
+    ): PosParfumAdapter = PosParfumAdapter(
+        posTrustedKeyProvisioningGate = posTrustedKeyProvisioningGate,
+        catalogKeyProvider = catalogKeyProvider,
+    )
 
     @Provides
     @Singleton
@@ -164,6 +169,7 @@ object QrModule {
         transactionRunner: TransactionRunner,
         qrClock: QrClock,
         paymentRepository: PaymentRepository,
+        catalogKeyProvider: CatalogKeyProvider,
     ): IssuePosQrResponseUseCase = IssuePosQrResponseUseCase(
         multiProductQrParser = multiProductQrParser,
         productRepository = productRepository,
@@ -180,6 +186,7 @@ object QrModule {
         transactionRunner = transactionRunner,
         qrClock = qrClock,
         paymentRepository = paymentRepository,
+        catalogKeyProvider = catalogKeyProvider,
     )
 
     @Provides

@@ -47,6 +47,12 @@ abstract class SecurityModule {
         impl: PendingPosTrustedKeyProvisioningGate,
     ): PosTrustedKeyProvisioningGate
 
+    @Binds
+    @Singleton
+    abstract fun bindCatalogKeyProvider(
+        impl: AssetEmbeddedCatalogKeyProvider,
+    ): CatalogKeyProvider
+
     companion object {
         @Provides
         @Singleton

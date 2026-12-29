@@ -2,12 +2,16 @@ package com.sumberbarokah.adminapp.core.qr.adapter
 
 import com.sumberbarokah.adminapp.core.qr.LengthPrefixedUtf8Codec
 import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
+import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelopeCodec
+import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelopeContext
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseDecodeOutcome
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
 import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
+import com.sumberbarokah.adminapp.core.qr.PosQrV2DecodeOutcome
 import com.sumberbarokah.adminapp.core.qr.QrProtocol
+import com.sumberbarokah.adminapp.core.security.CatalogKeyProvider
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.core.security.SigningService
 import com.sumberbarokah.adminapp.domain.model.CustomerModel
@@ -34,6 +38,7 @@ import java.nio.charset.StandardCharsets
  */
 class PosParfumAdapter(
     private val posTrustedKeyProvisioningGate: PosTrustedKeyProvisioningGate,
+    private val catalogKeyProvider: CatalogKeyProvider? = null,
 ) : ProductAdapter {
 
     override val productId: String = PlatformProductIds.POS_PARFUM
@@ -123,6 +128,11 @@ class PosParfumAdapter(
             )
         }
 
+        val envelopeParams = context.catalogEnvelopeParams
+        if (envelopeParams != null) {
+            return buildV2EncryptedEnvelopePayload(context, envelopeParams)
+        }
+
         val normalizedCatalogVersion = context.catalogMetadata?.catalogVersion?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedCatalogSha = context.catalogMetadata?.catalogAssetSha256?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedCatalogKey = context.catalogMetadata?.catalogKeyB64?.trim()?.takeIf { it.isNotEmpty() }
@@ -204,6 +214,48 @@ class PosParfumAdapter(
         signatureBase64Url: String,
         publicKeyPem: String?,
     ): DomainResult<AdapterSignedWireResponse> {
+        if (isV2CanonicalPayload(canonicalPayloadBytes)) {
+            val wireResponse = try {
+                PosCatalogKeyEnvelopeCodec.encodeV2EnvelopeWire(
+                    canonicalPayloadBytes = canonicalPayloadBytes,
+                    signatureBase64Url = signatureBase64Url,
+                )
+            } catch (_: Throwable) {
+                return failure(
+                    DomainErrorCode.SIGNING_UNAVAILABLE,
+                    "Signature ECDSA P-256 tidak memenuhi format DER Base64URL yang valid.",
+                )
+            }
+            val decodedVerify = PosCatalogKeyEnvelopeCodec.decodeV2EnvelopeWire(wireResponse)
+            if (decodedVerify !is PosQrV2DecodeOutcome.Valid) {
+                return failure(
+                    DomainErrorCode.SIGNING_UNAVAILABLE,
+                    "Verifikasi struktur POSQR-RES v2 gagal setelah penandatanganan.",
+                )
+            }
+            if (!publicKeyPem.isNullOrBlank()) {
+                val publicKey = PosQrSignatureVerifier.decodeX509SpkiPublicKey(publicKeyPem)
+                val signatureOk = publicKey != null && PosQrSignatureVerifier.verifyCanonicalPayload(
+                    canonicalPayloadBytes = decodedVerify.decoded.canonicalPayloadBytes,
+                    signatureDerBytes = decodedVerify.decoded.signatureDerBytes,
+                    publicKey = publicKey,
+                )
+                if (!signatureOk) {
+                    return failure(
+                        DomainErrorCode.SIGNING_UNAVAILABLE,
+                        "Verifikasi signature ECDSA P-256 terhadap public key X.509 SPKI aktif gagal.",
+                    )
+                }
+            }
+            return DomainResult.Success(
+                AdapterSignedWireResponse(
+                    wireResponse = wireResponse,
+                    signatureBase64Url = signatureBase64Url,
+                    responseDigest = PosQrSignatureVerifier.sha256Hex(wireResponse.toByteArray(StandardCharsets.UTF_8)),
+                ),
+            )
+        }
+
         val wireResponse = try {
             PosQrResponseCodec.encodeWireFromBase64UrlSignature(
                 canonicalPayloadBytes = canonicalPayloadBytes,
@@ -248,6 +300,14 @@ class PosParfumAdapter(
         licenseRecord: LicenseRecord,
         deviceId: String,
     ): DomainResult<AdapterReconstructedWireResponse> {
+        if (licenseRecord.contractVersion == PosCatalogKeyEnvelopeCodec.SCHEMA_VERSION_V2 ||
+            licenseRecord.schemaVersion >= 2
+        ) {
+            return failure(
+                DomainErrorCode.REPLAY_DETECTED,
+                "Request v2 dengan envelope katalog terenkripsi sudah pernah diproses; buat request dan kunci ECDH ephemeral baru.",
+            )
+        }
         val snapshot = PosEntitlementSnapshotCodec.decode(licenseRecord.entitlementSnapshotJson)
             ?: return failure(
                 DomainErrorCode.STORAGE_FAILURE,
@@ -315,6 +375,138 @@ class PosParfumAdapter(
         )
     }
 
+    private fun buildV2EncryptedEnvelopePayload(
+        context: AdapterIssuanceContext,
+        envelopeParams: com.sumberbarokah.adminapp.core.qr.PosCatalogEnvelopeIssuanceParams,
+    ): DomainResult<AdapterCanonicalPayload> {
+        if (!context.catalogMetadata?.catalogKeyB64.isNullOrBlank()) {
+            return failure(
+                DomainErrorCode.VALIDATION_ERROR,
+                "Plaintext catalog_key_b64 dilarang pada jalur envelope terenkripsi P2-A/v2.",
+                "catalogKeyB64",
+            )
+        }
+        val keyProvider = catalogKeyProvider
+            ?: return failure(
+                DomainErrorCode.SIGNING_UNAVAILABLE,
+                "Penyedia kunci katalog tertanam P2-A tidak tersedia.",
+                "catalogKey",
+            )
+        val metaVersion = context.catalogMetadata?.catalogVersion?.trim()?.takeIf { it.isNotEmpty() }
+        if (metaVersion != null && metaVersion != envelopeParams.catalogVersion.trim()) {
+            return failure(
+                DomainErrorCode.CONFLICT,
+                "catalog_version pada metadata tidak cocok dengan parameter envelope.",
+                "catalogVersion",
+            )
+        }
+        val metaAssetSha = context.catalogMetadata?.catalogAssetSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (metaAssetSha != null && metaAssetSha != envelopeParams.catalogAssetSha256.trim().lowercase()) {
+            return failure(
+                DomainErrorCode.CONFLICT,
+                "catalog_asset_sha256 pada metadata tidak cocok dengan parameter envelope.",
+                "catalogAssetSha256",
+            )
+        }
+
+        val envContext = PosCatalogKeyEnvelopeContext(
+            envelopeVersion = PosCatalogKeyEnvelopeCodec.ENVELOPE_VERSION,
+            wireProductId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            tenantId = context.tenant.tenantId,
+            deviceId = context.device.deviceId,
+            requestId = context.request.requestId,
+            challengeId = context.request.challengeId,
+            deviceSigningKeyFingerprintSha256 = envelopeParams.deviceSigningKeyFingerprintSha256,
+            catalogVersion = envelopeParams.catalogVersion,
+            catalogAssetSha256 = envelopeParams.catalogAssetSha256,
+        )
+
+        val envelope = when (
+            val sealed = PosCatalogKeyEnvelopeCodec.sealEnvelope(
+                catalogKeyProvider = keyProvider,
+                context = envContext,
+                recipientEcdhPublicKeySpkiB64Url = envelopeParams.recipientEcdhPublicKeySpkiB64Url,
+                expectedCatalogKeyFingerprintSha256 = envelopeParams.expectedCatalogKeyFingerprintSha256,
+                nowEpochMs = context.issuedAtEpochMs,
+                requestExpiresAtEpochMs = context.request.expiresAtEpochMs,
+            )
+        ) {
+            is DomainResult.Success -> sealed.value
+            is DomainResult.Failure -> return sealed
+        }
+
+        val payload = try {
+            PosQrResponsePayload(
+                schemaVersion = PosCatalogKeyEnvelopeCodec.SCHEMA_VERSION_V2,
+                responseId = context.responseId,
+                requestId = context.request.requestId,
+                challengeId = context.request.challengeId,
+                wireProductId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+                tenantId = context.tenant.tenantId,
+                deviceId = context.device.deviceId,
+                licenseId = context.licenseId,
+                planCode = context.plan.planId,
+                subscriptionStatus = context.subscription.status.name,
+                entitlements = PosQrResponseCodec.normalizeEntitlements(context.normalizedEntitlements),
+                issuedAtEpochMs = context.issuedAtEpochMs,
+                validFromEpochMs = context.validFromEpochMs,
+                validUntilEpochMs = context.validUntilEpochMs,
+                sequenceNumber = context.sequenceNumber,
+                keyId = context.keyId,
+                catalogVersion = envelope.catalogVersion,
+                catalogAssetSha256 = envelope.catalogAssetSha256,
+                catalogKeyB64 = null,
+            )
+        } catch (ex: IllegalArgumentException) {
+            return failure(
+                DomainErrorCode.VALIDATION_ERROR,
+                ex.message ?: "Payload response POS v2 tidak valid.",
+            )
+        }
+
+        val canonicalBytes = try {
+            PosCatalogKeyEnvelopeCodec.encodeV2EnvelopeCanonicalPayload(payload, envelope)
+        } catch (ex: IllegalArgumentException) {
+            return failure(
+                DomainErrorCode.VALIDATION_ERROR,
+                ex.message ?: "Canonical payload POS v2 gagal di-encode.",
+            )
+        }
+        val payloadDigest = PosQrSignatureVerifier.sha256Hex(canonicalBytes)
+        val snapshotJson = PosEntitlementSnapshotCodec.encode(
+            responseId = context.responseId,
+            planCode = payload.planCode,
+            subscriptionStatus = payload.subscriptionStatus,
+            entitlements = payload.entitlements,
+            catalogVersion = envelope.catalogVersion,
+            catalogAssetSha256 = envelope.catalogAssetSha256,
+            catalogKeyB64 = null,
+            envelopeVersion = envelope.envelopeVersion,
+            keyFingerprintSha256 = envelope.keyFingerprintSha256,
+        )
+
+        return DomainResult.Success(
+            AdapterCanonicalPayload(
+                canonicalPayloadBytes = canonicalBytes,
+                payloadDigest = payloadDigest,
+                entitlementSnapshotJson = snapshotJson,
+                contractVersion = PosCatalogKeyEnvelopeCodec.SCHEMA_VERSION_V2,
+                schemaVersion = 2,
+                posPayload = payload,
+                catalogEnvelope = envelope,
+            ),
+        )
+    }
+
+    private fun isV2CanonicalPayload(canonicalPayloadBytes: ByteArray): Boolean {
+        val prefix = V2_CANONICAL_PREFIX_BYTES
+        if (canonicalPayloadBytes.size < prefix.size) return false
+        for (i in prefix.indices) {
+            if (canonicalPayloadBytes[i] != prefix[i]) return false
+        }
+        return true
+    }
+
     private fun failure(
         code: DomainErrorCode,
         message: String,
@@ -323,6 +515,7 @@ class PosParfumAdapter(
 
     companion object {
         const val ADAPTER_KEY = "pos_parfum"
+        private val V2_CANONICAL_PREFIX_BYTES = "14:schema_version=2:v2\n".toByteArray(StandardCharsets.UTF_8)
     }
 }
 
@@ -334,6 +527,8 @@ internal data class DecodedPosEntitlementSnapshot(
     val catalogVersion: String?,
     val catalogAssetSha256: String?,
     val catalogKeyB64: String?,
+    val envelopeVersion: String? = null,
+    val keyFingerprintSha256: String? = null,
 )
 
 internal object PosEntitlementSnapshotCodec {
@@ -346,6 +541,8 @@ internal object PosEntitlementSnapshotCodec {
         catalogVersion: String?,
         catalogAssetSha256: String?,
         catalogKeyB64: String?,
+        envelopeVersion: String? = null,
+        keyFingerprintSha256: String? = null,
     ): String {
         val sb = StringBuilder()
         sb.append('{')
@@ -361,6 +558,8 @@ internal object PosEntitlementSnapshotCodec {
         if (catalogVersion != null) appendPair(sb, "catalogVersion", catalogVersion, first = false)
         if (catalogAssetSha256 != null) appendPair(sb, "catalogAssetSha256", catalogAssetSha256, first = false)
         if (catalogKeyB64 != null) appendPair(sb, "catalogKeyB64", catalogKeyB64, first = false)
+        if (envelopeVersion != null) appendPair(sb, "envelopeVersion", envelopeVersion, first = false)
+        if (keyFingerprintSha256 != null) appendPair(sb, "keyFingerprintSha256", keyFingerprintSha256, first = false)
         sb.append('}')
         return sb.toString()
     }
@@ -382,6 +581,8 @@ internal object PosEntitlementSnapshotCodec {
                 catalogVersion = obj["catalogVersion"] as? String,
                 catalogAssetSha256 = obj["catalogAssetSha256"] as? String,
                 catalogKeyB64 = obj["catalogKeyB64"] as? String,
+                envelopeVersion = obj["envelopeVersion"] as? String,
+                keyFingerprintSha256 = obj["keyFingerprintSha256"] as? String,
             )
         } catch (_: Throwable) {
             null

@@ -1,3 +1,13 @@
+import com.android.build.api.variant.BuildConfigField
+import java.security.MessageDigest
+import java.util.Base64
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -88,6 +98,143 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.incremental", "true")
     arg("room.generateKotlin", "true")
+}
+
+abstract class GenerateEmbeddedCatalogKeyTask : DefaultTask() {
+    @get:Input
+    abstract val productionMode: Property<Boolean>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+        doNotTrackState("Reads embedded catalog key secret from environment variable without caching.")
+    }
+
+    @TaskAction
+    fun generate() {
+        val outRoot = outputDir.get().asFile
+        val targetDir = outRoot.resolve("p2a")
+        if (targetDir.exists()) {
+            targetDir.deleteRecursively()
+        }
+        targetDir.mkdirs()
+
+        val keyBytes: ByteArray
+        val mode: String
+        if (productionMode.get()) {
+            mode = "PRODUCTION"
+            val rawSecret = System.getenv(SECRET_ENV_NAME)
+            if (rawSecret.isNullOrBlank()) {
+                throw GradleException(
+                    "Release build failed closed: environment variable $SECRET_ENV_NAME is missing or empty.",
+                )
+            }
+            val trimmed = rawSecret.trim()
+            if (trimmed.length % 4 != 0 || !STRICT_BASE64_REGEX.matches(trimmed)) {
+                throw GradleException(
+                    "Release build failed closed: $SECRET_ENV_NAME is not valid standard Base64.",
+                )
+            }
+            val decoded = try {
+                Base64.getDecoder().decode(trimmed)
+            } catch (_: IllegalArgumentException) {
+                throw GradleException(
+                    "Release build failed closed: $SECRET_ENV_NAME could not be Base64-decoded.",
+                )
+            }
+            if (Base64.getEncoder().encodeToString(decoded) != trimmed) {
+                decoded.fill(0)
+                throw GradleException(
+                    "Release build failed closed: $SECRET_ENV_NAME is not canonical Base64.",
+                )
+            }
+            if (decoded.size != EXPECTED_KEY_BYTES) {
+                val actualLen = decoded.size
+                decoded.fill(0)
+                throw GradleException(
+                    "Release build failed closed: $SECRET_ENV_NAME must decode to exact $EXPECTED_KEY_BYTES bytes (got $actualLen).",
+                )
+            }
+            keyBytes = decoded
+        } else {
+            mode = "DEBUG_FIXTURE"
+            keyBytes = MessageDigest.getInstance("SHA-256")
+                .digest(DEBUG_FIXTURE_LABEL.toByteArray(Charsets.UTF_8))
+        }
+
+        try {
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(keyBytes)
+                .joinToString(separator = "") { b -> "%02x".format(b) }
+
+            if (productionMode.get()) {
+                val expectedFpRaw = System.getenv(EXPECTED_FINGERPRINT_ENV_NAME)?.trim()?.lowercase()
+                if (!expectedFpRaw.isNullOrEmpty()) {
+                    if (!SHA256_HEX_REGEX.matches(expectedFpRaw)) {
+                        throw GradleException(
+                            "Release build failed closed: $EXPECTED_FINGERPRINT_ENV_NAME must be 64 lowercase hex characters.",
+                        )
+                    }
+                    val matched = MessageDigest.isEqual(
+                        fingerprint.toByteArray(Charsets.US_ASCII),
+                        expectedFpRaw.toByteArray(Charsets.US_ASCII),
+                    )
+                    if (!matched) {
+                        throw GradleException(
+                            "Release build failed closed: $SECRET_ENV_NAME SHA-256 fingerprint does not match $EXPECTED_FINGERPRINT_ENV_NAME.",
+                        )
+                    }
+                }
+            }
+
+            targetDir.resolve("catalog_key.bin").writeBytes(keyBytes)
+            targetDir.resolve("catalog_key_meta.properties").writeText(
+                buildString {
+                    appendLine("mode=$mode")
+                    appendLine("key_length_bytes=$EXPECTED_KEY_BYTES")
+                    appendLine("key_sha256_fingerprint=$fingerprint")
+                },
+                Charsets.UTF_8,
+            )
+            logger.lifecycle("Embedded P2-A catalog key asset generated (mode=$mode, bytes=$EXPECTED_KEY_BYTES).")
+        } finally {
+            keyBytes.fill(0)
+        }
+    }
+
+    companion object {
+        const val SECRET_ENV_NAME = "ADMIN_CATALOG_PRODUCTION_KEY_B64"
+        const val EXPECTED_FINGERPRINT_ENV_NAME = "EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT"
+        const val EXPECTED_KEY_BYTES = 32
+        private const val DEBUG_FIXTURE_LABEL =
+            "pos-parfum-debug-test-fixture-catalog-key-do-not-use-in-production"
+        private val STRICT_BASE64_REGEX = Regex("^[A-Za-z0-9+/=]+$")
+        private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val isRelease = variant.buildType == "release"
+        val mode = if (isRelease) "PRODUCTION" else "DEBUG_FIXTURE"
+        val taskName = "generate${variant.name.replaceFirstChar { it.uppercaseChar() }}CatalogKey"
+        val taskProvider = tasks.register<GenerateEmbeddedCatalogKeyTask>(taskName) {
+            group = "security"
+            description = "Embeds P2-A catalog key asset for ${variant.name} (never cached or logged)."
+            productionMode.set(isRelease)
+            outputDir.set(layout.buildDirectory.dir("generated/catalogKey/${variant.name}/assets"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            GenerateEmbeddedCatalogKeyTask::outputDir,
+        )
+        variant.buildConfigFields?.put(
+            "CATALOG_KEY_EMBEDDED_MODE",
+            BuildConfigField("String", "\"$mode\"", "Embedded P2-A catalog key mode (non-secret)"),
+        )
+    }
 }
 
 dependencies {

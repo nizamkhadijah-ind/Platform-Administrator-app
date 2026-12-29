@@ -2,6 +2,8 @@ package com.sumberbarokah.adminapp.domain.service
 
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
+import com.sumberbarokah.adminapp.core.qr.PosCatalogEnvelopeIssuanceParams
+import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelope
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
@@ -63,6 +65,7 @@ data class LicenseIssuanceCommand(
     val reauthProof: ReauthenticationProof?,
     val catalogMetadata: PosCatalogMetadata? = null,
     val verifiedPaymentId: String? = null,
+    val catalogEnvelopeParams: PosCatalogEnvelopeIssuanceParams? = null,
 )
 
 data class LicenseIssuanceReadiness(
@@ -86,6 +89,7 @@ data class LicenseIssuanceResult(
     val issuanceRequest: IssuanceRequest,
     val auditEvent: AuditEvent?,
     val isIdempotentRetry: Boolean,
+    val catalogEnvelope: PosCatalogKeyEnvelope? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -98,7 +102,8 @@ data class LicenseIssuanceResult(
             licenseRecord == other.licenseRecord &&
             issuanceRequest == other.issuanceRequest &&
             auditEvent == other.auditEvent &&
-            isIdempotentRetry == other.isIdempotentRetry
+            isIdempotentRetry == other.isIdempotentRetry &&
+            catalogEnvelope == other.catalogEnvelope
     }
 
     override fun hashCode(): Int {
@@ -111,6 +116,7 @@ data class LicenseIssuanceResult(
         result = 31 * result + issuanceRequest.hashCode()
         result = 31 * result + (auditEvent?.hashCode() ?: 0)
         result = 31 * result + isIdempotentRetry.hashCode()
+        result = 31 * result + (catalogEnvelope?.hashCode() ?: 0)
         return result
     }
 }
@@ -237,6 +243,13 @@ class LicenseCore(
      * Kegagalan apa pun me-rollback seluruh mutasi DB dan tidak mengembalikan response sukses.
      */
     suspend fun issueFromQr(command: LicenseIssuanceCommand): DomainResult<LicenseIssuanceResult> {
+        if (command.catalogEnvelopeParams != null && !command.catalogMetadata?.catalogKeyB64.isNullOrBlank()) {
+            return failure(
+                DomainErrorCode.VALIDATION_ERROR,
+                "Plaintext catalog_key_b64 dilarang pada jalur envelope terenkripsi P2-A/v2.",
+                field = "catalogKeyB64",
+            )
+        }
         val (parsed, adapter, wasExpiredAtParse) = when (val resolved = parseAndResolveAdapter(command.rawQrString)) {
             is DomainResult.Success -> resolved.value
             is DomainResult.Failure -> return resolved
@@ -335,6 +348,7 @@ class LicenseCore(
                         sequenceNumber = nextSequence,
                         keyId = context.activeKey.keyId,
                         catalogMetadata = command.catalogMetadata,
+                        catalogEnvelopeParams = command.catalogEnvelopeParams,
                     ),
                 )
             ) {
@@ -465,6 +479,7 @@ class LicenseCore(
                     issuanceRequest = issuanceRequest,
                     auditEvent = auditEvent,
                     isIdempotentRetry = false,
+                    catalogEnvelope = adapterCanonical.catalogEnvelope,
                 ),
             )
         }

@@ -2,12 +2,15 @@ package com.sumberbarokah.adminapp.domain.usecase.qr
 
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
+import com.sumberbarokah.adminapp.core.qr.PosCatalogEnvelopeIssuanceParams
+import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelope
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.adapter.LaundryAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.PosParfumAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapterRegistry
+import com.sumberbarokah.adminapp.core.security.CatalogKeyProvider
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.core.security.SigningService
 import com.sumberbarokah.adminapp.domain.model.AuditEvent
@@ -53,6 +56,7 @@ data class PosQrIssuanceResult(
     val issuanceRequest: IssuanceRequest,
     val auditEvent: AuditEvent?,
     val isIdempotentRetry: Boolean,
+    val catalogEnvelope: PosCatalogKeyEnvelope? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -64,7 +68,8 @@ data class PosQrIssuanceResult(
             licenseRecord == other.licenseRecord &&
             issuanceRequest == other.issuanceRequest &&
             auditEvent == other.auditEvent &&
-            isIdempotentRetry == other.isIdempotentRetry
+            isIdempotentRetry == other.isIdempotentRetry &&
+            catalogEnvelope == other.catalogEnvelope
     }
 
     override fun hashCode(): Int {
@@ -76,6 +81,7 @@ data class PosQrIssuanceResult(
         result = 31 * result + issuanceRequest.hashCode()
         result = 31 * result + (auditEvent?.hashCode() ?: 0)
         result = 31 * result + isIdempotentRetry.hashCode()
+        result = 31 * result + (catalogEnvelope?.hashCode() ?: 0)
         return result
     }
 }
@@ -103,11 +109,15 @@ class IssuePosQrResponseUseCase(
     reauthClockEpochMs: () -> Long = System::currentTimeMillis,
     uuidGenerator: () -> String = { UUID.randomUUID().toString() },
     paymentRepository: PaymentRepository? = null,
+    catalogKeyProvider: CatalogKeyProvider? = null,
 ) {
     private val licenseCore = LicenseCore(
         multiProductQrParser = multiProductQrParser,
         productAdapterRegistry = ProductAdapterRegistry(
-            posParfumAdapter = PosParfumAdapter(posTrustedKeyProvisioningGate),
+            posParfumAdapter = PosParfumAdapter(
+                posTrustedKeyProvisioningGate = posTrustedKeyProvisioningGate,
+                catalogKeyProvider = catalogKeyProvider,
+            ),
             laundryAdapter = LaundryAdapter(),
         ),
         productRepository = productRepository,
@@ -178,6 +188,48 @@ class IssuePosQrResponseUseCase(
                         issuanceRequest = issued.issuanceRequest,
                         auditEvent = issued.auditEvent,
                         isIdempotentRetry = issued.isIdempotentRetry,
+                        catalogEnvelope = issued.catalogEnvelope,
+                    ),
+                )
+            }
+        }
+
+    /**
+     * Menerbitkan QR Response POS Parfum v2 (`POSQR-RES|v2|`) dengan envelope kunci katalog
+     * terenkripsi (ECDH P-256 + HKDF-SHA256 + AES-256-GCM). Menolak plaintext `catalog_key_b64`.
+     */
+    suspend fun issueWithCatalogEnvelope(
+        rawQrString: String,
+        reauthProof: ReauthenticationProof?,
+        envelopeParams: PosCatalogEnvelopeIssuanceParams,
+        catalogMetadata: PosCatalogMetadata? = null,
+        verifiedPaymentId: String? = null,
+    ): DomainResult<PosQrIssuanceResult> =
+        when (
+            val res = licenseCore.issueFromQr(
+                LicenseIssuanceCommand(
+                    rawQrString = rawQrString,
+                    reauthProof = reauthProof,
+                    catalogMetadata = catalogMetadata,
+                    verifiedPaymentId = verifiedPaymentId,
+                    catalogEnvelopeParams = envelopeParams,
+                ),
+            )
+        ) {
+            is DomainResult.Failure -> res
+            is DomainResult.Success -> {
+                val issued = res.value
+                DomainResult.Success(
+                    PosQrIssuanceResult(
+                        payload = issued.payload,
+                        canonicalPayloadBytes = issued.canonicalPayloadBytes,
+                        wireResponse = issued.wireResponse,
+                        signatureBase64Url = issued.signatureBase64Url,
+                        licenseRecord = issued.licenseRecord,
+                        issuanceRequest = issued.issuanceRequest,
+                        auditEvent = issued.auditEvent,
+                        isIdempotentRetry = issued.isIdempotentRetry,
+                        catalogEnvelope = issued.catalogEnvelope,
                     ),
                 )
             }
