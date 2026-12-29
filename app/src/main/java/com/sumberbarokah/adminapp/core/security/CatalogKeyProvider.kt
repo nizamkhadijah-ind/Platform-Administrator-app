@@ -129,6 +129,57 @@ object CatalogKeyValidator {
     }
 
     /**
+     * Memvalidasi fingerprint SHA-256 yang diharapkan secara wajib (fail-closed).
+     * Menolak null, kosong/blank, panjang selain 64, maupun karakter non-hexadecimal.
+     */
+    fun validateExpectedFingerprintSha256(rawFingerprint: String?): DomainResult<String> {
+        if (rawFingerprint.isNullOrBlank()) {
+            return failure(
+                code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                message = "Fingerprint SHA-256 kunci katalog yang diharapkan wajib diisi.",
+                field = "catalogKeyFingerprintSha256",
+            )
+        }
+        val normalized = rawFingerprint.trim().lowercase()
+        if (!isValidSha256Hex(normalized)) {
+            return failure(
+                code = DomainErrorCode.VALIDATION_ERROR,
+                message = "Fingerprint SHA-256 kunci katalog wajib tepat 64 karakter hexadecimal.",
+                field = "catalogKeyFingerprintSha256",
+            )
+        }
+        return DomainResult.Success(normalized)
+    }
+
+    /**
+     * Validasi produksi lengkap (fail-closed): decode ketat Base64 standar tepat 32 byte,
+     * validasi fingerprint wajib 64 karakter hexadecimal, serta verifikasi kesesuaian SHA-256
+     * dalam waktu konstan. Buffer dibersihkan jika validasi gagal.
+     */
+    fun validateProductionCatalogKey(
+        rawBase64: String?,
+        expectedFingerprintSha256: String?,
+    ): DomainResult<ByteArray> {
+        val expectedFp = when (val fpRes = validateExpectedFingerprintSha256(expectedFingerprintSha256)) {
+            is DomainResult.Success -> fpRes.value
+            is DomainResult.Failure -> return fpRes
+        }
+        val keyBytes = when (val keyRes = decodeStrictStandardBase64Key(rawBase64)) {
+            is DomainResult.Success -> keyRes.value
+            is DomainResult.Failure -> return keyRes
+        }
+        if (!verifyFingerprintSha256(keyBytes, expectedFp)) {
+            zeroize(keyBytes)
+            return failure(
+                code = DomainErrorCode.CONFLICT,
+                message = "Fingerprint SHA-256 kunci katalog tidak cocok dengan fingerprint yang diharapkan.",
+                field = "catalogKeyFingerprintSha256",
+            )
+        }
+        return DomainResult.Success(keyBytes)
+    }
+
+    /**
      * Verifikasi fingerprint SHA-256 dalam waktu konstan (constant-time).
      */
     fun verifyFingerprintSha256(keyBytes: ByteArray, expectedHex: String): Boolean {

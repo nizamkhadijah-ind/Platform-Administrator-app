@@ -171,21 +171,24 @@ abstract class GenerateEmbeddedCatalogKeyTask : DefaultTask() {
 
             if (productionMode.get()) {
                 val expectedFpRaw = System.getenv(EXPECTED_FINGERPRINT_ENV_NAME)?.trim()?.lowercase()
-                if (!expectedFpRaw.isNullOrEmpty()) {
-                    if (!SHA256_HEX_REGEX.matches(expectedFpRaw)) {
-                        throw GradleException(
-                            "Release build failed closed: $EXPECTED_FINGERPRINT_ENV_NAME must be 64 lowercase hex characters.",
-                        )
-                    }
-                    val matched = MessageDigest.isEqual(
-                        fingerprint.toByteArray(Charsets.US_ASCII),
-                        expectedFpRaw.toByteArray(Charsets.US_ASCII),
+                if (expectedFpRaw.isNullOrEmpty()) {
+                    throw GradleException(
+                        "Release build failed closed: environment variable $EXPECTED_FINGERPRINT_ENV_NAME is missing or empty.",
                     )
-                    if (!matched) {
-                        throw GradleException(
-                            "Release build failed closed: $SECRET_ENV_NAME SHA-256 fingerprint does not match $EXPECTED_FINGERPRINT_ENV_NAME.",
-                        )
-                    }
+                }
+                if (!SHA256_HEX_REGEX.matches(expectedFpRaw)) {
+                    throw GradleException(
+                        "Release build failed closed: $EXPECTED_FINGERPRINT_ENV_NAME must be exact 64 hexadecimal characters.",
+                    )
+                }
+                val matched = MessageDigest.isEqual(
+                    fingerprint.toByteArray(Charsets.US_ASCII),
+                    expectedFpRaw.toByteArray(Charsets.US_ASCII),
+                )
+                if (!matched) {
+                    throw GradleException(
+                        "Release build failed closed: $SECRET_ENV_NAME SHA-256 fingerprint does not match $EXPECTED_FINGERPRINT_ENV_NAME.",
+                    )
                 }
             }
 

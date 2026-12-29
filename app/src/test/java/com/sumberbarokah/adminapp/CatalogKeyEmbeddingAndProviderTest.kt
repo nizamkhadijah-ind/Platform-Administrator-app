@@ -147,5 +147,97 @@ class CatalogKeyEmbeddingAndProviderTest {
         val mismatchRes = provider.useCatalogKey(expectedFingerprintSha256 = "a".repeat(64)) { true }
         assertTrue(mismatchRes is DomainResult.Failure)
         assertEquals(DomainErrorCode.CONFLICT, (mismatchRes as DomainResult.Failure).error.code)
+
+        val emptyFpRes = provider.useCatalogKey(expectedFingerprintSha256 = "") { true }
+        assertTrue(emptyFpRes is DomainResult.Failure)
+        assertEquals(DomainErrorCode.VALIDATION_ERROR, (emptyFpRes as DomainResult.Failure).error.code)
+
+        val blankFpRes = provider.useCatalogKey(expectedFingerprintSha256 = "   ") { true }
+        assertTrue(blankFpRes is DomainResult.Failure)
+        assertEquals(DomainErrorCode.VALIDATION_ERROR, (blankFpRes as DomainResult.Failure).error.code)
+
+        val malformedFpRes = provider.useCatalogKey(expectedFingerprintSha256 = "g".repeat(64)) { true }
+        assertTrue(malformedFpRes is DomainResult.Failure)
+        assertEquals(DomainErrorCode.VALIDATION_ERROR, (malformedFpRes as DomainResult.Failure).error.code)
+    }
+
+    @Test
+    fun validateProductionCatalogKey_acceptsValidMatch_andRejectsEmptyMalformedMismatchOrBadKey() {
+        val fixtureBytes = ByteArray(32) { (it * 13 + 5).toByte() }
+        val encodedKey = Base64.getEncoder().encodeToString(fixtureBytes)
+        val validFp = MessageDigest.getInstance("SHA-256")
+            .digest(fixtureBytes)
+            .joinToString("") { "%02x".format(it) }
+
+        // Valid lowercase and uppercase fingerprint match
+        val lowerRes = CatalogKeyValidator.validateProductionCatalogKey(encodedKey, validFp)
+        assertTrue(lowerRes is DomainResult.Success)
+        val lowerDecoded = (lowerRes as DomainResult.Success).value
+        assertArrayEquals(fixtureBytes, lowerDecoded)
+        CatalogKeyValidator.zeroize(lowerDecoded)
+
+        val upperRes = CatalogKeyValidator.validateProductionCatalogKey(encodedKey, "  ${validFp.uppercase()}\n")
+        assertTrue(upperRes is DomainResult.Success)
+        val upperDecoded = (upperRes as DomainResult.Success).value
+        assertArrayEquals(fixtureBytes, upperDecoded)
+        CatalogKeyValidator.zeroize(upperDecoded)
+
+        // Null, empty, and blank fingerprints must fail closed
+        for (emptyFp in listOf(null, "", "   \t\n  ")) {
+            val res = CatalogKeyValidator.validateProductionCatalogKey(encodedKey, emptyFp)
+            assertTrue("Expected failure for empty fingerprint", res is DomainResult.Failure)
+            assertEquals(DomainErrorCode.SIGNING_UNAVAILABLE, (res as DomainResult.Failure).error.code)
+            assertFalse((res.error.message).contains(encodedKey))
+        }
+
+        // Malformed fingerprints must fail closed
+        val malformedFps = listOf(
+            "a".repeat(63),
+            "a".repeat(65),
+            "z".repeat(64),
+            "${validFp.take(32)} ${validFp.drop(32)}",
+            "0x${validFp.drop(2)}",
+        )
+        for (badFp in malformedFps) {
+            val res = CatalogKeyValidator.validateProductionCatalogKey(encodedKey, badFp)
+            assertTrue("Expected failure for malformed fingerprint", res is DomainResult.Failure)
+            assertEquals(DomainErrorCode.VALIDATION_ERROR, (res as DomainResult.Failure).error.code)
+            assertFalse(res.error.message.contains(encodedKey))
+            assertFalse(res.error.message.contains(badFp))
+        }
+
+        // Valid 64-hex fingerprint mismatch must fail closed
+        val wrongFp = if (validFp.startsWith("0")) "1" + validFp.drop(1) else "0" + validFp.drop(1)
+        val mismatchRes = CatalogKeyValidator.validateProductionCatalogKey(encodedKey, wrongFp)
+        assertTrue(mismatchRes is DomainResult.Failure)
+        assertEquals(DomainErrorCode.CONFLICT, (mismatchRes as DomainResult.Failure).error.code)
+        assertFalse((mismatchRes as DomainResult.Failure).error.message.contains(encodedKey))
+
+        // Invalid Base64 or non-32-byte key with valid fingerprint must fail closed
+        val badBase64Res = CatalogKeyValidator.validateProductionCatalogKey("not!base64###", validFp)
+        assertTrue(badBase64Res is DomainResult.Failure)
+        assertEquals(DomainErrorCode.VALIDATION_ERROR, (badBase64Res as DomainResult.Failure).error.code)
+
+        for (wrongSize in listOf(16, 31, 33)) {
+            val wrongKey = ByteArray(wrongSize) { it.toByte() }
+            val wrongKeyB64 = Base64.getEncoder().encodeToString(wrongKey)
+            val wrongKeyFp = MessageDigest.getInstance("SHA-256")
+                .digest(wrongKey)
+                .joinToString("") { "%02x".format(it) }
+            val res = CatalogKeyValidator.validateProductionCatalogKey(wrongKeyB64, wrongKeyFp)
+            assertTrue("Expected failure for key size $wrongSize", res is DomainResult.Failure)
+            assertEquals(DomainErrorCode.VALIDATION_ERROR, (res as DomainResult.Failure).error.code)
+            assertFalse(res.error.message.contains(wrongKeyB64))
+        }
+    }
+
+    @Test
+    fun inMemoryCatalogKeyProvider_rejectsEmptyBlankAndMalformedExpectedFingerprint() {
+        val provider = InMemoryCatalogKeyProvider.fromByteArrayForTest(ByteArray(32) { it.toByte() })
+        for (badFp in listOf("", "   ", "a".repeat(63), "g".repeat(64))) {
+            val res = provider.useCatalogKey(expectedFingerprintSha256 = badFp) { "should-not-run" }
+            assertTrue("Expected failure for expectedFingerprintSha256", res is DomainResult.Failure)
+            assertEquals(DomainErrorCode.VALIDATION_ERROR, (res as DomainResult.Failure).error.code)
+        }
     }
 }

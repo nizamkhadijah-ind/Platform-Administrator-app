@@ -19,11 +19,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -79,14 +79,14 @@ jobs:
 
           actual_fp = hashlib.sha256(decoded).hexdigest()
           expected_fp = os.environ.get("EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT", "").strip().lower()
-          if expected_fp:
-              if not re.fullmatch(r"[0-9a-f]{64}", expected_fp):
-                  sys.exit("EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT must be 64 lowercase hex characters")
-              if not hmac.compare_digest(actual_fp, expected_fp):
-                  sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 SHA-256 fingerprint mismatch")
-              print("Catalog key SHA-256 fingerprint matched expected build variable.")
+          if not expected_fp:
+              sys.exit("Missing GitHub Variable EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT")
+          if not re.fullmatch(r"[0-9a-f]{64}", expected_fp):
+              sys.exit("EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT must be exact 64 hexadecimal characters")
+          if not hmac.compare_digest(actual_fp, expected_fp):
+              sys.exit("ADMIN_CATALOG_PRODUCTION_KEY_B64 SHA-256 fingerprint mismatch")
 
-          print("Catalog key format validated (32 bytes).")
+          print("Catalog key format and SHA-256 fingerprint validated (32 bytes).")
           PY
 
       - name: Build signed Release APK and AAB
@@ -102,6 +102,7 @@ jobs:
           set -euo pipefail
           : "${ANDROID_RELEASE_KEY_PASSWORD:?Missing GitHub Secret ANDROID_RELEASE_KEY_PASSWORD}"
           : "${ADMIN_CATALOG_PRODUCTION_KEY_B64:?Missing GitHub Secret ADMIN_CATALOG_PRODUCTION_KEY_B64}"
+          : "${EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT:?Missing GitHub Variable EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT}"
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Verify APK signature
