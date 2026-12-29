@@ -72,7 +72,7 @@ Aturan integrasi: CreateOrResolveTenantFromProductRequest mengisi tenant_id pers
 
 ### 2.3 devices
 
-Identitas instalasi aplikasi produk dan status otorisasinya.
+Identitas instalasi aplikasi produk, status otorisasi, dan public-key identity perangkat POS yang telah diverifikasi.
 
 | Kolom | Tipe | Aturan |
 |---|---|---|
@@ -83,6 +83,10 @@ Identitas instalasi aplikasi produk dan status otorisasinya.
 | device_label | TEXT | nullable |
 | app_version | TEXT | nullable |
 | contract_version | TEXT | nullable |
+| device_signing_public_key_spki_b64 | TEXT | nullable untuk perangkat lama/non-POS; public key ECDSA P-256 X.509 SPKI, bukan private key |
+| device_signing_key_fingerprint_sha256 | TEXT | nullable; SHA-256 lowercase hex dari SPKI |
+| device_key_bound_at | INTEGER | nullable UTC epoch ms; waktu pairing disetujui |
+| device_key_trust_status | TEXT | NOT_BOUND / TRUSTED / REVOKED; default NOT_BOUND |
 | status | TEXT | PENDING / ACTIVE / SUSPENDED / REVOKED |
 | first_seen_at | INTEGER | nullable |
 | authorized_at | INTEGER | nullable |
@@ -92,6 +96,12 @@ Identitas instalasi aplikasi produk dan status otorisasinya.
 
 Constraint: UNIQUE(product_id, tenant_id, device_id). Validasi bahwa tenant.product_id sama dengan devices.product_id. Jangan gunakan IMEI/serial hardware. Device yang revoked tidak boleh menerima otorisasi baru tanpa proses reactivation eksplisit.
 
+Aturan kunci POS:
+- Hanya public key SPKI dan fingerprint yang disimpan; private key POS tetap non-exportable di Android Keystore.
+- Key binding pertama hanya dilakukan setelah request signature valid dan pairing code pada POS serta Admin cocok secara manual.
+- Jika key sudah TRUSTED, fingerprint berubah harus ditolak; perubahan hanya melalui transfer/re-enrollment eksplisit dengan audit.
+- Kolom key boleh NULL untuk record historis/non-POS, tetapi adapter POS v2 produksi wajib memiliki status TRUSTED dan ketiga metadata kunci terisi.
+- Jangan menaruh ECDH private key, AES catalog key, shared secret, wrapping key, atau PIN pada tabel ini.
 ### 2.4 device_binding_history
 
 Histori binding dan perpindahan perangkat.
@@ -476,7 +486,7 @@ Jika signing gagal, rollback transaksi issuance. Jika audit gagal untuk mutasi k
 
 ## 9. Hal yang Masih Pending
 
-- Final contract QR POS/Laundry dan struktur payload issuance.
+- Kontrak QR POS v2 untuk device-bound catalog key envelope ditetapkan pada Addendum P2 di `docs/05-API-CONTRACT.md`; implementasi dan interop test masih menjadi release gate. QR Laundry tetap pending.
 - Apakah aplikasi Laundry akan mengirim bukti konsumsi kredit bertanda tangan; format dan mekanisme rekonsiliasi belum tersedia.
 - Mekanisme aktivasi/otorisasi model pelanggan pada aplikasi Laundry dan kontrak integrasinya; nilai model bisnisnya sudah ditetapkan.
 - Format final key certificate dan algoritma signature.
