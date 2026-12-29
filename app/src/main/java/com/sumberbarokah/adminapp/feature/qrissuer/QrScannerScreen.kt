@@ -257,6 +257,7 @@ fun QrScannerScreen(
                         onRegisterAndBindPos = { displayName ->
                             viewModel.registerAndBindPosFromQr(tenantDisplayName = displayName)
                         },
+                        onPairingCodeConfirmed = viewModel::setPairingCodeConfirmed,
                         onRequestAuthorizePosDevice = viewModel::requestAuthorizeBoundPosDevice,
                         onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier
@@ -698,6 +699,7 @@ private fun QrScanPreviewPane(
     uiState: QrScannerUiState,
     onRescan: () -> Unit,
     onRegisterAndBindPos: (String) -> Unit,
+    onPairingCodeConfirmed: (Boolean) -> Unit,
     onRequestAuthorizePosDevice: () -> Unit,
     onRequestPosIssuance: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1114,10 +1116,29 @@ private fun PosQrBindingSection(
                                 .testTag("qr_pos_tenant_display_name_input"),
                         )
                     }
+                    if (!preview.pairingCode.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qr_pos_pairing_confirmation"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = uiState.pairingCodeConfirmed,
+                                onCheckedChange = onPairingCodeConfirmed,
+                                modifier = Modifier.testTag("qr_pos_pairing_confirm_checkbox"),
+                            )
+                            Text(
+                                text = "Saya sudah mencocokkan kode 8 digit pada POS dan Admin.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
                     if (inspection.canRegisterAndBind) {
                         Button(
                             onClick = { onRegisterAndBindPos(outletDisplayName) },
-                            enabled = !uiState.isBindingPosEntity,
+                            enabled = !uiState.isBindingPosEntity &&
+                                (preview.pairingCode.isNullOrBlank() || uiState.pairingCodeConfirmed),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
