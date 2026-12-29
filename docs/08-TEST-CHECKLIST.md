@@ -325,3 +325,20 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 5. Backup/recovery dan pemulihan key telah diuji.
 6. Identitas aplikasi dan kontrak integrasi produksi telah diverifikasi.
 7. Bukti commit/build/test dapat ditelusuri.
+
+## P2 — POS Catalog Key Device-Bound Provisioning
+
+- [ ] First enrollment: request POS v2 dengan signature valid menghasilkan pairing code identik pada POS dan Admin.
+- [ ] Pairing code berbeda: Admin membatalkan binding; tidak ada public key tersimpan dan tidak ada QR lisensi terbit.
+- [ ] Pairing disetujui: Admin menyimpan SPKI/fingerprint dan status TRUSTED; private key tidak pernah keluar dari Android Keystore.
+- [ ] Request berikutnya dengan signing key terikat dan ECDH request key valid diterima.
+- [ ] Request dengan signing key berbeda, fingerprint palsu, atau signature perangkat invalid ditolak.
+- [ ] Admin membungkus kunci AES-256 dengan ECDH P-256 + HKDF-SHA256 + AES-256-GCM; response ECDSA mencakup seluruh envelope.
+- [ ] POS yang benar dapat membuka envelope; perangkat lain tidak dapat membuka envelope yang sama.
+- [ ] Perubahan product/tenant/device/request/challenge/catalog version/asset hash/fingerprint pada AAD menyebabkan pembukaan gagal.
+- [ ] Ciphertext, salt, IV, ephemeral public key, atau tag yang diubah menyebabkan gagal dan tidak menyimpan catalog key.
+- [ ] Response replay, expired, sequence salah, atau challenge tidak cocok ditolak.
+- [ ] Retry request yang sama idempotent dan envelope tetap dapat dibuka oleh request private key yang masih berlaku.
+- [ ] Room migration menambahkan metadata public key tanpa menghapus data device, license, payment, atau audit.
+- [ ] Pencarian repository dan hasil build memastikan tidak ada field `catalog_key_b64` plaintext pada jalur Release v2, tidak ada key di log/source/APK, dan tidak ada fallback Debug.
+- [ ] Build POS Release hanya dijalankan setelah interop test kedua repo lulus dan secret produksi dipasang secara aman.
