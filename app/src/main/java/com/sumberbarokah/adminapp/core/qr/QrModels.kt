@@ -75,6 +75,8 @@ data class ParsedQrRequest(
     val requestEcdhPublicKeySpkiB64: String? = null,
     val pairingCode: String? = null,
     val requestSignature: ByteArray? = null,
+    val catalogVersion: String? = null,
+    val catalogAssetSha256: String? = null,
 ) {
     fun toSafeSummary(): QrSafeSummary = QrSafeSummary(
         protocol = protocol,
