@@ -44,6 +44,7 @@ class PosParfumAdapter(
     override val productId: String = PlatformProductIds.POS_PARFUM
     override val adapterKey: String = ADAPTER_KEY
     override val protocol: QrProtocol = QrProtocol.POS_LEGACY_V1
+    override val supportedProtocols: Set<QrProtocol> = setOf(QrProtocol.POS_LEGACY_V1, QrProtocol.POS_V2)
     override val integrationStatus: IntegrationStatus = IntegrationStatus.ENABLED
 
     override fun validateProductBinding(product: Product, tenant: Tenant): DomainResult<Unit> {
@@ -87,21 +88,32 @@ class PosParfumAdapter(
         posTrustedKeyProvisioningGate.verifyTrustedForPos(signingKey)
 
     override fun computeRequestDigest(request: ParsedQrRequest): String {
-        val canonicalReqBytes = LengthPrefixedUtf8Codec.encodeOrderedFields(
-            listOf(
-                "schema_version" to request.schemaVersion,
-                "request_id" to request.requestId,
-                "challenge_id" to request.challengeId,
-                "issued_at" to request.issuedAtEpochMs.toString(),
-                "expires_at" to request.expiresAtEpochMs.toString(),
-                "product_id" to request.wireProductId,
-                "tenant_id" to request.tenantId,
-                "device_id" to request.deviceId,
-                "device_fingerprint" to request.deviceFingerprint,
-                "request_type" to request.requestType,
-                "current_sequence" to request.currentSequence.toString(),
-            ),
+        val requestFields = mutableListOf(
+            "schema_version" to request.schemaVersion,
+            "request_id" to request.requestId,
+            "challenge_id" to request.challengeId,
+            "issued_at" to request.issuedAtEpochMs.toString(),
+            "expires_at" to request.expiresAtEpochMs.toString(),
+            "product_id" to request.wireProductId,
+            "tenant_id" to request.tenantId,
+            "device_id" to request.deviceId,
+            "device_fingerprint" to request.deviceFingerprint,
+            "request_type" to request.requestType,
+            "current_sequence" to request.currentSequence.toString(),
         )
+        if (request.protocol == QrProtocol.POS_V2) {
+            requestFields += listOf(
+                "device_signing_public_key_spki_b64" to requireNotNull(request.deviceSigningPublicKeySpkiB64),
+                "device_signing_key_fingerprint_sha256" to requireNotNull(request.deviceSigningKeyFingerprintSha256),
+                "request_ecdh_public_key_spki_b64" to requireNotNull(request.requestEcdhPublicKeySpkiB64),
+                "catalog_version" to requireNotNull(request.catalogVersion),
+                "catalog_asset_sha256" to requireNotNull(request.catalogAssetSha256),
+                "pairing_code" to requireNotNull(request.pairingCode),
+                "request_signature_b64url" to java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(requireNotNull(request.requestSignature)),
+            )
+        }
+        val canonicalReqBytes = LengthPrefixedUtf8Codec.encodeOrderedFields(requestFields)
         return PosQrSignatureVerifier.sha256Hex(canonicalReqBytes)
     }
 
@@ -109,7 +121,7 @@ class PosParfumAdapter(
         PosQrSignatureVerifier.sha256Hex(challengeId.toByteArray(StandardCharsets.UTF_8))
 
     override fun buildCanonicalResponsePayload(context: AdapterIssuanceContext): DomainResult<AdapterCanonicalPayload> {
-        if (context.request.protocol != QrProtocol.POS_LEGACY_V1 ||
+        if (context.request.protocol !in supportedProtocols ||
             context.request.wireProductId != PosLegacyQrParser.POS_WIRE_PRODUCT_ID ||
             context.request.canonicalProductId != PlatformProductIds.POS_PARFUM
         ) {
@@ -149,14 +161,7 @@ class PosParfumAdapter(
                 "catalogEnvelope",
             )
         }
-        if (!hasCentralCatalogEntitlement && envelopeParams != null) {
-            return failure(
-                DomainErrorCode.BINDING_MISMATCH,
-                "Envelope katalog tidak boleh diterbitkan tanpa hak katalog pusat.",
-                "entitlements",
-            )
-        }
-        if (envelopeParams != null) {
+        if (hasCentralCatalogEntitlement && envelopeParams != null) {
             return buildV2EncryptedEnvelopePayload(context, envelopeParams)
         }
 
