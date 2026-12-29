@@ -123,9 +123,12 @@ class PosQrBindingUiRobolectricTest {
     private val challengeB64 = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(ByteArray(32) { idx -> (idx + 7).toByte() })
 
-    private fun posWire(): String = PosV2QrTestFactory.create(
+    private fun posWire(
+        requestId: String = this.requestId,
+        challengeId: String = challengeB64,
+    ): String = PosV2QrTestFactory.create(
         requestId = requestId,
-        challengeId = challengeB64,
+        challengeId = challengeId,
         issuedAtEpochMs = issuedAtMs,
         expiresAtEpochMs = expiresAtMs,
         tenantId = posTenantId,
@@ -246,7 +249,9 @@ class PosQrBindingUiRobolectricTest {
         viewModel.retryCamera()
         val devKey = harness.deviceRepo.devices.keys.single()
         harness.deviceRepo.devices[devKey] = harness.deviceRepo.devices.getValue(devKey).copy(status = DeviceStatus.REVOKED)
-        assertTrue(viewModel.onQrScanned(posWire()))
+        val revokedRequestId = "33333333-4444-4555-8666-777777777777"
+        val revokedChallenge = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 91 })
+        assertTrue(viewModel.onQrScanned(posWire(requestId = revokedRequestId, challengeId = revokedChallenge)))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("qr_pos_binding_error_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("qr_pos_binding_error_code").assertTextContains(DomainErrorCode.DEVICE_NOT_AUTHORIZED.name, substring = true)
