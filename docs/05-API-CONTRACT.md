@@ -537,3 +537,32 @@ Input: `validatedBackupToken`, `reauthenticationProof`.
 - Keterbatasan offline wajib dijelaskan: aplikasi tidak dapat mencabut perangkat lama yang sedang terputus. Prosedur operasional pemilik bukan bukti pencabutan kriptografis.
 - Root authorization wire format/certificate belum didefinisikan dalam kontrak ini; implementasi produksi terkait tetap [TERHALANG] sampai format resmi disepakati.
 
+## Addendum P2 — Provisioning Kunci Katalog POS Terikat Perangkat (2026-12-29)
+
+### Status
+Kontrak ini berlaku khusus adapter POS Parfum. Adapter Laundry tetap DISABLED_PENDING_CONTRACT dan tidak berubah. Pengiriman `catalog_key_b64` plaintext pada response v1 dinyatakan LEGACY-INSECURE dan tidak boleh dipakai untuk penerbitan produksi setelah v2 aktif.
+
+### Validasi POSQR-REQ v2
+- Parser memvalidasi ukuran payload, versi, urutan field, UUID/identitas, expiry, challenge, request replay, P-256 SPKI, fingerprint SHA-256, dan signature perangkat ECDSA/SHA256.
+- Pada first enrollment, Admin menampilkan pairing code yang diturunkan dari canonical request dan public-key fingerprints. Operator membandingkannya dengan kode yang tampil pada POS sebelum menyetujui pengikatan.
+- Hanya setelah verifikasi pairing dan signature berhasil, Admin boleh menyimpan device signing SPKI/fingerprint ke record `devices`.
+- Pada request berikutnya, fingerprint harus sama dengan key yang tersimpan dan signature harus valid. Pergantian key hanya melalui transfer/revoke dan enrollment ulang yang disahkan.
+- ECDH public key per-request wajib tercakup dalam signature perangkat. Jangan percaya public key yang hanya ditempelkan tanpa proof-of-possession.
+
+### Penerbitan POSQR-RES v2
+- Adapter POS menerima catalog metadata dan kunci AES-256 dari sumber secret produksi server-side/secure build configuration; jangan menyimpan key di database biasa, source code, atau audit.
+- Buat ECDH P-256 ephemeral key pair pada proses penerbitan. Hitung shared secret terhadap request ECDH public key yang sudah tervalidasi.
+- Turunkan wrapping key melalui HKDF-SHA256 dengan salt acak dan info/context berlabel versi serta identitas product/tenant/device/request/challenge.
+- Bungkus 32-byte AES catalog key memakai AES-256-GCM dengan nonce acak 12 byte dan AAD canonical yang mengikat seluruh identitas, versi katalog, hash asset, dan device-key fingerprint.
+- Response membawa envelope version, Admin ephemeral SPKI, salt, IV, ciphertext+tag, catalog version, dan asset SHA-256. Tidak boleh ada field `catalog_key_b64`.
+- SigningService menandatangani canonical response lengkap; payload, envelope, dan metadata tidak boleh dimutasi setelah ditandatangani.
+- Simpan request/issuance/sequence/audit dalam transaksi yang sama. Jika envelope generation, signature, audit, atau commit gagal, jangan tampilkan QR sukses.
+
+### Penyimpanan dan migrasi
+Tabel `devices` menyimpan hanya public key SPKI, fingerprint, waktu binding, dan status trust. Private key perangkat POS tidak pernah masuk Admin App. Penambahan kolom harus memakai Room migration non-destructive dan schema export yang diperbarui.
+
+### Penolakan
+- Tolak key fingerprint berubah, signature perangkat invalid, pairing belum disetujui, ECDH SPKI malformed, envelope tidak lengkap, atau metadata katalog tidak cocok.
+- Jangan fallback ke plaintext v1, Debug key, atau kunci hardcoded.
+- Jangan mengaktifkan jalur Laundry atau mengubah kontrak Laundry.
+- Secret produksi POS baru boleh diprovisikan setelah test interop v2 kedua aplikasi lulus.
