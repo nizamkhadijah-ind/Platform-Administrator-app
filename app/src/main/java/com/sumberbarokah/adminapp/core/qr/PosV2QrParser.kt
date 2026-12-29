@@ -30,7 +30,7 @@ class PosV2QrParser(private val clock: QrClock) {
             "product_id", "tenant_id", "device_id", "device_fingerprint", "request_type",
             "current_sequence", "device_signing_public_key_spki_b64",
             "device_signing_key_fingerprint_sha256", "request_ecdh_public_key_spki_b64",
-            "pairing_code", "request_signature_b64url",
+            "catalog_version", "catalog_asset_sha256", "pairing_code", "request_signature_b64url",
         )
         if (fields.size != expectedOrder.size || fields.map { it.key } != expectedOrder) {
             return invalid("Urutan atau jumlah field QR POS v2 tidak sesuai kontrak.")
@@ -53,6 +53,8 @@ class PosV2QrParser(private val clock: QrClock) {
             val signingSpkiText = required("device_signing_public_key_spki_b64")
             val signingFingerprint = required("device_signing_key_fingerprint_sha256")
             val ecdhSpkiText = required("request_ecdh_public_key_spki_b64")
+            val catalogVersion = required("catalog_version")
+            val catalogAssetSha256 = required("catalog_asset_sha256")
             val pairingCode = required("pairing_code")
             val signatureText = required("request_signature_b64url")
 
@@ -90,7 +92,10 @@ class PosV2QrParser(private val clock: QrClock) {
                 )
             ) return invalid("Fingerprint kunci tanda tangan perangkat tidak cocok.", QrValidationStatus.IDENTITY_MISMATCH, DomainErrorCode.BINDING_MISMATCH)
 
-            val baseFields = fields.take(14).map { it.key to it.value }
+            if (catalogVersion.length > 128 || catalogVersion.any { it.isWhitespace() || it.isISOControl() } ||
+                !catalogAssetSha256.matches(Regex("[0-9a-f]{64}"))
+            ) return invalid("Metadata katalog pada QR POS v2 tidak valid.")
+            val baseFields = fields.take(16).map { it.key to it.value }
             val pairingInput = "POS-PARFUM-PAIRING-V2\n".toByteArray(StandardCharsets.UTF_8) +
                 LengthPrefixedUtf8Codec.encodeOrderedFields(baseFields)
             val digest = MessageDigest.getInstance("SHA-256").digest(pairingInput)
@@ -105,7 +110,7 @@ class PosV2QrParser(private val clock: QrClock) {
             }
 
             val signatureBytes = decodeB64(signatureText, 128)
-            val signedBytes = LengthPrefixedUtf8Codec.encodeOrderedFields(fields.take(15).map { it.key to it.value })
+            val signedBytes = LengthPrefixedUtf8Codec.encodeOrderedFields(fields.take(17).map { it.key to it.value })
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(signingKey)
             verifier.update(signedBytes)
@@ -156,6 +161,8 @@ class PosV2QrParser(private val clock: QrClock) {
                     requestEcdhPublicKeySpkiB64 = ecdhSpkiText,
                     pairingCode = pairingCode,
                     requestSignature = signatureBytes,
+                    catalogVersion = catalogVersion,
+                    catalogAssetSha256 = catalogAssetSha256,
                 ),
             )
         } catch (_: Exception) {
