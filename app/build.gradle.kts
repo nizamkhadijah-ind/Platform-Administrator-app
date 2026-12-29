@@ -21,11 +21,33 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_FILE")
+            val storePass = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")
+            val keyAliasValue = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
+            val keyPass = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+
+            if (
+                !keystorePath.isNullOrBlank() &&
+                !storePass.isNullOrBlank() &&
+                !keyAliasValue.isNullOrBlank() &&
+                !keyPass.isNullOrBlank()
+            ) {
+                storeFile = file(keystorePath)
+                storePassword = storePass
+                keyAlias = keyAliasValue
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
