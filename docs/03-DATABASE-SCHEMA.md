@@ -83,10 +83,7 @@ Identitas instalasi aplikasi produk, status otorisasi, dan public-key identity p
 | device_label | TEXT | nullable |
 | app_version | TEXT | nullable |
 | contract_version | TEXT | nullable |
-| device_signing_public_key_spki_b64 | TEXT | nullable untuk perangkat lama/non-POS; public key ECDSA P-256 X.509 SPKI, bukan private key |
-| device_signing_key_fingerprint_sha256 | TEXT | nullable; SHA-256 lowercase hex dari SPKI |
-| device_key_bound_at | INTEGER | nullable UTC epoch ms; waktu pairing disetujui |
-| device_key_trust_status | TEXT | NOT_BOUND / TRUSTED / REVOKED; default NOT_BOUND |
+| signing_public_key_spki_b64 | TEXT | nullable untuk perangkat lama/non-POS; public key ECDSA P-256 X.509 SPKI, bukan private key. Fingerprint SHA-256 dihitung dari SPKI saat validasi, tidak disimpan terpisah. |
 | status | TEXT | PENDING / ACTIVE / SUSPENDED / REVOKED |
 | first_seen_at | INTEGER | nullable |
 | authorized_at | INTEGER | nullable |
@@ -97,10 +94,10 @@ Identitas instalasi aplikasi produk, status otorisasi, dan public-key identity p
 Constraint: UNIQUE(product_id, tenant_id, device_id). Validasi bahwa tenant.product_id sama dengan devices.product_id. Jangan gunakan IMEI/serial hardware. Device yang revoked tidak boleh menerima otorisasi baru tanpa proses reactivation eksplisit.
 
 Aturan kunci POS:
-- Hanya public key SPKI dan fingerprint yang disimpan; private key POS tetap non-exportable di Android Keystore.
-- Key binding pertama hanya dilakukan setelah request signature valid dan pairing code pada POS serta Admin cocok secara manual.
-- Jika key sudah TRUSTED, fingerprint berubah harus ditolak; perubahan hanya melalui transfer/re-enrollment eksplisit dengan audit.
-- Kolom key boleh NULL untuk record historis/non-POS, tetapi adapter POS v2 produksi wajib memiliki status TRUSTED dan ketiga metadata kunci terisi.
+- Hanya public key SPKI disimpan; fingerprint SHA-256 dihitung dari SPKI saat setiap validasi. Private key POS tetap non-exportable di Android Keystore.
+- Key binding pertama hanya dilakukan setelah request signature valid dan pairing code pada POS serta Admin cocok secara manual; waktu dan aktor tercatat pada `device_binding_history`.
+- Jika SPKI sudah terikat, perubahan key wajib ditolak; pergantian hanya melalui transfer/re-enrollment eksplisit dengan audit.
+- Kolom key boleh NULL untuk record historis/non-POS. Adapter POS v2 produksi wajib menolak device yang belum memiliki SPKI terikat.
 - Jangan menaruh ECDH private key, AES catalog key, shared secret, wrapping key, atau PIN pada tabel ini.
 ### 2.4 device_binding_history
 
@@ -462,7 +459,10 @@ SQLite tidak dapat mengekspresikan seluruh aturan lintas tabel secara deklaratif
 
 ## 7. Aturan Migrasi Room
 
-- Setiap perubahan skema menaikkan database version.
+- Database version aktif: **2**.
+- Migration `1 → 2` menambahkan `devices.signing_public_key_spki_b64 TEXT NULL`; seluruh perangkat lama tetap valid sebagai record historis tetapi harus menjalani pairing v2 sebelum penerbitan response v2.
+- Migration harus mempertahankan seluruh data dan histori; tidak ada destructive migration.
+- Setiap perubahan skema berikutnya menaikkan database version.
 - Sediakan migration eksplisit dari setiap versi rilis ke versi berikutnya.
 - Migration harus mempertahankan data dan histori.
 - Dilarang menggunakan fallbackToDestructiveMigration pada build produksi.
