@@ -128,7 +128,34 @@ class PosParfumAdapter(
             )
         }
 
+        val hasCentralCatalogEntitlement = context.normalizedEntitlements.any {
+            it.trim().equals("CENTRAL_CATALOG", ignoreCase = true)
+        }
         val envelopeParams = context.catalogEnvelopeParams
+        val plaintextCatalogKeyPresent = !context.catalogMetadata?.catalogKeyB64.isNullOrBlank()
+
+        // Produksi tidak pernah mengirim catalog_key_b64 plaintext, termasuk jalur v1.
+        if (plaintextCatalogKeyPresent) {
+            return failure(
+                DomainErrorCode.VALIDATION_ERROR,
+                "Kunci katalog plaintext dilarang pada seluruh respons POS produksi.",
+                "catalogKeyB64",
+            )
+        }
+        if (hasCentralCatalogEntitlement && envelopeParams == null) {
+            return failure(
+                DomainErrorCode.SIGNING_UNAVAILABLE,
+                "Hak katalog pusat aktif tetapi envelope terenkripsi belum tersedia; aktivasi dibatalkan.",
+                "catalogEnvelope",
+            )
+        }
+        if (!hasCentralCatalogEntitlement && envelopeParams != null) {
+            return failure(
+                DomainErrorCode.BINDING_MISMATCH,
+                "Envelope katalog tidak boleh diterbitkan tanpa hak katalog pusat.",
+                "entitlements",
+            )
+        }
         if (envelopeParams != null) {
             return buildV2EncryptedEnvelopePayload(context, envelopeParams)
         }
