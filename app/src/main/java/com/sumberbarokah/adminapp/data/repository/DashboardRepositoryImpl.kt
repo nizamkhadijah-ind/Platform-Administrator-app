@@ -61,6 +61,7 @@ class DashboardRepositoryImpl @Inject constructor(
 
             val totalDevices = deviceDao.count()
             val activeDevices = deviceDao.countByStatus(EntityDeviceStatus.ACTIVE)
+            val pendingDevices = deviceDao.countByStatus(EntityDeviceStatus.PENDING)
 
             val licenseMap = licenseRecordDao.countGroupedByStatus().associate { it.status to it.count }
             val licenseCounts = LicenseStatusCounts(
@@ -108,6 +109,7 @@ class DashboardRepositoryImpl @Inject constructor(
                 activeTenants = activeTenants,
                 totalDevices = totalDevices,
                 activeDevices = activeDevices,
+                pendingDevices = pendingDevices,
                 licensesByStatus = licenseCounts,
                 subscriptionsByStatus = subCounts,
                 paymentsByStatus = payCounts,

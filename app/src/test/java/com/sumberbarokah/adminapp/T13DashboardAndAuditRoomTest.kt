@@ -148,6 +148,7 @@ class T13DashboardAndAuditRoomTest {
         assertEquals(0, summary.activeProducts)
         assertEquals(0, summary.totalTenants)
         assertEquals(0, summary.activeDevices)
+        assertEquals(0, summary.pendingDevices)
         assertEquals(0, summary.licensesByStatus.total)
         assertEquals(0, summary.subscriptionsByStatus.total)
         assertEquals(0, summary.paymentsByStatus.total)
@@ -192,6 +193,25 @@ class T13DashboardAndAuditRoomTest {
 
         assertEquals(5, summary.totalAuditEvents)
         assertEquals(3, summary.recentAuditEvents.size)
+        assertEquals(0, summary.pendingDevices)
+    }
+
+    @Test
+    fun `dashboard pendingDevices counts only PENDING devices accurately`() = runTest {
+        seedFixtures()
+        database.deviceDao().insert(
+            DeviceEntity("d3", "DEV-3", PlatformProductIds.POS_PARFUM, "TEN-1", "Kasir 3", "1.0", "v1", DeviceStatus.PENDING, clockMs, null, null, clockMs, clockMs),
+        )
+        database.deviceDao().insert(
+            DeviceEntity("d4", "DEV-4", PlatformProductIds.POS_PARFUM, "TEN-1", "Kasir 4", "1.0", "v1", DeviceStatus.PENDING, clockMs, null, null, clockMs, clockMs),
+        )
+
+        val result = dashboardRepo.getSummary(recentAuditLimit = 3)
+        assertTrue(result is DomainResult.Success)
+        val summary = (result as DomainResult.Success).value
+        assertEquals(4, summary.totalDevices)
+        assertEquals(1, summary.activeDevices)
+        assertEquals(2, summary.pendingDevices)
     }
 
     @Test

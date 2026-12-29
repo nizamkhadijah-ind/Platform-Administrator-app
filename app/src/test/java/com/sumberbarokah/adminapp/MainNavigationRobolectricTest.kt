@@ -122,6 +122,50 @@ class MainNavigationRobolectricTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = "w960dp-h1000dp")
+    fun `tablet navigation rail remains visible on subpages and highlights parent category`() {
+        lateinit var capturedNavState: MainNavigationState
+        composeRule.setContent {
+            AdminAppTheme {
+                val navState = rememberMainNavigationState()
+                capturedNavState = navState
+                Box(modifier = Modifier.width(960.dp)) {
+                    AdminNavigationShell(navState = navState) { destination ->
+                        Text(
+                            text = destination.name,
+                            modifier = Modifier.testTag("detail_${destination.name}"),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Buka Daftar Produk langsung dari Beranda -> rail tetap tampil, Data Induk tersorot
+        composeRule.runOnIdle { capturedNavState.openSubPage(AppDestination.PRODUCTS) }
+        composeRule.onNodeWithTag("detail_PRODUCTS").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_navigation_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_master_data").assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_dashboard").assertIsNotSelected()
+
+        // Buka Pembayaran -> rail tetap tampil, Langganan tersorot
+        composeRule.runOnIdle { capturedNavState.openSubPage(AppDestination.PAYMENTS) }
+        composeRule.onNodeWithTag("detail_PAYMENTS").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_navigation_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_subscriptions").assertIsSelected()
+
+        // Buka Riwayat Aktivitas -> rail tetap tampil, Lainnya tersorot
+        composeRule.runOnIdle { capturedNavState.openSubPage(AppDestination.AUDIT) }
+        composeRule.onNodeWithTag("detail_AUDIT").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_navigation_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsSelected()
+
+        // Kembali ke halaman sebelumnya mengembalikan sorotan tab induk
+        composeRule.runOnIdle { assertTrue(capturedNavState.navigateBack()) }
+        composeRule.onNodeWithTag("detail_PAYMENTS").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_subscriptions").assertIsSelected()
+    }
+
+    @Test
     fun `master data and subscriptions hubs expose exact grouped menus and separation notice`() {
         val opened = mutableListOf<AppDestination>()
         composeRule.setContent {
@@ -154,10 +198,12 @@ class MainNavigationRobolectricTest {
         composeRule.onNodeWithTag("hub_item_devices").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("hub_item_plans").performScrollTo().assertIsDisplayed()
 
-        // Sub-halaman menyembunyikan bottom navigation bar
+        // Sub-halaman tetap menampilkan bottom navigation bar dan menyorot tab induk
         composeRule.onNodeWithTag("hub_item_products").performClick()
         composeRule.onNodeWithTag("detail_PRODUCTS").assertIsDisplayed()
-        composeRule.onNodeWithTag("admin_bottom_nav_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("admin_bottom_nav_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_master_data").assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_dashboard").assertIsNotSelected()
 
         composeRule.runOnIdle { assertEquals(listOf(AppDestination.PRODUCTS), opened) }
     }
@@ -260,6 +306,7 @@ class MainNavigationRobolectricTest {
         state.openSubPage(AppDestination.PAYMENTS)
 
         assertEquals(AppDestination.PAYMENTS, state.currentDestination)
+        assertEquals(MainTab.SUBSCRIPTIONS, state.activeParentTab)
         assertFalse(state.isTopLevelVisible)
         assertTrue(state.canNavigateBack)
 
@@ -276,6 +323,7 @@ class MainNavigationRobolectricTest {
         val restored = MainNavigationState.Saver.restore(saved!!)!!
         assertEquals(AppDestination.PAYMENTS, restored.currentDestination)
         assertEquals(MainTab.SUBSCRIPTIONS, restored.activeTab)
+        assertEquals(MainTab.SUBSCRIPTIONS, restored.activeParentTab)
         assertEquals(MoreCategory.SECURITY_MAINTENANCE, restored.expandedMoreCategory)
 
         // Back stack popping order

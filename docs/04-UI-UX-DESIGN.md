@@ -92,7 +92,12 @@ Navigation rail (tablet `>= 840.dp`) / bottom navigation bar (ponsel `< 840.dp`)
    - **Keamanan & Pemeliharaan**: Manajemen Lisensi, Riwayat Aktivitas (Baca-Saja), Cadangan & Pemulihan
    - Akses Pengaturan Keamanan & Kunci Aplikasi tersedia melalui ikon aksi di top bar (`Beranda` dan `Lainnya`).
 
-Halaman detail/sub-modul menyembunyikan navigasi bawah/rail agar tidak berkonflik dengan pola `TopAppBar` + navigasi kembali. Tidak ada menu ganda, dan perpindahan tab mempertahankan riwayat back stack serta formulir yang belum disimpan.
+Navigasi utama bersifat **permanen** di seluruh halaman utama, subkategori, daftar, detail, dan formulir:
+- **Ponsel (`< 840.dp`)**: Bottom Navigation Bar selalu terlihat di bagian bawah dengan menghormati `safeDrawing` / navigation bar inset sistem agar konten tidak tertutup.
+- **Tablet (`>= 840.dp`)**: Navigation Rail selalu terlihat di sisi kiri dengan area konten utama di sebelah kanan.
+- **Penanda tab aktif**: indikator aktif selalu mengikuti **kategori induk** halaman yang sedang dibuka (mis. membuka `Daftar Produk` dari Beranda atau Data Induk tetap menyorot tab `Data Induk`; membuka `Pembayaran & Alokasi` tetap menyorot tab `Langganan`; membuka `Manajemen Lisensi`, `Riwayat Aktivitas`, `Kredit Mitra`, atau `Cadangan & Pemulihan` tetap menyorot tab `Lainnya`).
+- **Pengecualian**: layar Kunci Aplikasi / Inisialisasi / Recovery (`SecurityGateHost`) tetap berada di luar shell navigasi utama.
+- Tidak ada menu ganda, dan perpindahan tab tetap mempertahankan back stack, tombol Kembali Android, serta formulir yang belum disimpan.
 
 ## 4. Peta Layar dan Wireframe Teks
 
@@ -116,15 +121,23 @@ Urutan wajib konten Beranda:
 1. **Header Beranda**: judul `Beranda`, tombol Muat Ulang, Keamanan, dan Kunci Aplikasi (masing-masing dengan deskripsi aksesibilitas dan target sentuh minimal 48dp).
 2. **Informasi penyimpanan lokal**: menampilkan `"Data tersimpan di perangkat"` serta waktu pembaruan terakhir tanpa istilah teknis `"Offline-first (tanpa backend)"`.
 3. **Ringkasan Registrasi**: tiga kartu sejajar — `Produk`, `Usaha Terdaftar`, `Perangkat` dengan angka utama tabular lebih menonjol daripada label dan rincian jumlah aktif/total.
-4. **Status Lisensi**: total tercatat, tombol `Buka`, serta badge ikon + teks untuk `Diterbitkan`, `Aktif`, `Ditangguhkan`, `Dicabut`, `Digantikan`.
-5. **Langganan Aplikasi**: total tercatat, tombol `Buka`, serta seluruh status `Aktif`, `Masa Tenggang`, `Kedaluwarsa`, `Uji Coba`, `Menunggu`, `Ditangguhkan`, `Dibatalkan`.
-6. **Pembayaran**: total tercatat, tombol `Buka`, serta status `Tercatat`, `Menunggu Verifikasi`, `Terverifikasi`, `Ditolak`, `Dibatalkan`.
-7. **Kredit Mitra**: deskripsi singkat pemisahan dari langganan aplikasi/lisensi/poin loyalitas, total tercatat, tombol `Buka`, serta status `Aktif`, `Habis`, `Kedaluwarsa`, `Dicabut`.
-8. **Riwayat Aktivitas Terbaru**: maksimal 5 aktivitas aktual dengan aktivitas, waktu, pelaku, alasan aman, status ikon + teks, dan tombol `Lihat Semua`.
+4. **Perlu Perhatian**: hanya menampilkan empat jumlah tindakan administrator (tetap menampilkan `0` bila belum ada):
+   - **Aktivasi menunggu diproses** (jumlah perangkat berstatus `PENDING`) → membuka `Daftar Perangkat` dengan filter `PENDING`.
+   - **Pembayaran menunggu verifikasi** → membuka `Pembayaran & Alokasi` dengan filter `PENDING_VERIFICATION`.
+   - **Langganan bermasalah** (`GRACE` + `EXPIRED` + `SUSPENDED`) → membuka `Kelola Langganan` (dengan filter status tunggal bila hanya satu status bermasalah yang > 0, atau tanpa filter agar tidak menyembunyikan item lain bila lebih dari satu status > 0).
+   - **Lisensi ditangguhkan** → membuka `Manajemen Lisensi` dengan filter `SUSPENDED`.
+5. **Aktivitas Terbaru**: maksimal 3 aktivitas aktual dengan waktu, pelaku, alasan aman, status ikon + teks, dan tombol `Lihat Semua` menuju Riwayat Aktivitas.
+6. **Akses Cepat**: tombol langsung menuju **`Aktivasi`** dan **`Produk`**.
+
+Rincian penuh status tidak lagi ditampilkan di Beranda, melainkan dipindahkan ke halaman modul terkait:
+- **Status Lisensi** (`Diterbitkan`, `Aktif`, `Ditangguhkan`, `Dicabut`, `Digantikan`) → `Manajemen Lisensi`.
+- **Status Langganan** (`Aktif`, `Masa Tenggang`, `Kedaluwarsa`, `Uji Coba`, `Menunggu`, `Ditangguhkan`, `Dibatalkan`) → `Kelola Langganan`.
+- **Status Pembayaran** (`Tercatat`, `Menunggu Verifikasi`, `Terverifikasi`, `Ditolak`, `Dibatalkan`) → `Pembayaran & Alokasi`.
+- **Status Kredit** (`Aktif`, `Habis`, `Kedaluwarsa`, `Dicabut`) → `Kredit Mitra`.
 
 Pola layout adaptif Beranda:
 - Ponsel (`< 700.dp`): satu kolom vertikal scrollable, padding dan jarak utama `16.dp`.
-- Tablet / layar lebar (`>= 700.dp` pada panel konten di sebelah Navigation Rail): grid dua kolom berpasangan (`Status Lisensi` | `Langganan Aplikasi`, `Pembayaran` | `Kredit Mitra`) dengan tinggi kartu konsisten dan lebar konten maksimum `1120.dp`.
+- Tablet / layar lebar (`>= 700.dp` pada panel konten di sebelah Navigation Rail): kartu `Perlu Perhatian` tersusun dua kolom berpasangan dengan tinggi kartu konsisten dan lebar konten maksimum `1120.dp`.
 
 Standar pemetaan label status bahasa Indonesia pada lapisan presentasi (enum internal, skema database, dan kontrak API tidak berubah):
 

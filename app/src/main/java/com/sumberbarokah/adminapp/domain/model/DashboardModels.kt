@@ -15,6 +15,7 @@ data class DashboardSummary(
     val activeTenants: Int = 0,
     val totalDevices: Int = 0,
     val activeDevices: Int = 0,
+    val pendingDevices: Int = 0,
     val licensesByStatus: LicenseStatusCounts = LicenseStatusCounts(),
     val subscriptionsByStatus: SubscriptionStatusCounts = SubscriptionStatusCounts(),
     val paymentsByStatus: PaymentStatusCounts = PaymentStatusCounts(),

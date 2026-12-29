@@ -61,6 +61,6 @@ class DashboardViewModel @Inject constructor(
     }
 
     companion object {
-        const val RECENT_AUDIT_LIMIT = 5
+        const val RECENT_AUDIT_LIMIT = 3
     }
 }

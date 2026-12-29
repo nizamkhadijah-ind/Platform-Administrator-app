@@ -95,6 +95,8 @@ import com.sumberbarokah.adminapp.domain.model.LicenseRecord
 import com.sumberbarokah.adminapp.domain.model.LicenseStatus
 import com.sumberbarokah.adminapp.domain.usecase.audit.SafeAuditMetadataFormatter
 import com.sumberbarokah.adminapp.domain.usecase.license.LicenseModerationAction
+import com.sumberbarokah.adminapp.core.ui.ModuleStatusSummaryStrip
+import com.sumberbarokah.adminapp.core.ui.licenseStatusSummaryItems
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -392,6 +394,12 @@ private fun LicensesListPane(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            ModuleStatusSummaryStrip(
+                totalCount = state.allLicenses.size,
+                items = licenseStatusSummaryItems(state.allLicenses.map { it.status }),
+                testTag = "licenses_status_summary_card",
+            )
+
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchChange,

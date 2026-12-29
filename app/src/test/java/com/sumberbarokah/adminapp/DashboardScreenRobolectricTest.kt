@@ -26,11 +26,14 @@ import com.sumberbarokah.adminapp.domain.model.CreditLotStatusCounts
 import com.sumberbarokah.adminapp.domain.model.DashboardSummary
 import com.sumberbarokah.adminapp.domain.model.LicenseStatusCounts
 import com.sumberbarokah.adminapp.domain.model.PaymentStatusCounts
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
 import com.sumberbarokah.adminapp.domain.model.SubscriptionStatusCounts
 import com.sumberbarokah.adminapp.feature.dashboard.DashboardScreenContent
 import com.sumberbarokah.adminapp.feature.dashboard.DashboardStatusLabels
 import com.sumberbarokah.adminapp.feature.dashboard.DashboardUiState
+import com.sumberbarokah.adminapp.feature.dashboard.singleProblematicStatusOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,15 +48,10 @@ class DashboardScreenRobolectricTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun sampleSummary(eventCount: Int = 1): DashboardSummary = DashboardSummary(
-        totalProducts = 2,
-        activeProducts = 1,
-        totalTenants = 5,
-        activeTenants = 4,
-        totalDevices = 9,
-        activeDevices = 7,
-        licensesByStatus = LicenseStatusCounts(issued = 1, active = 4, suspended = 1, revoked = 2, superseded = 3),
-        subscriptionsByStatus = SubscriptionStatusCounts(
+    private fun sampleSummary(
+        eventCount: Int = 1,
+        pendingDevices: Int = 3,
+        subscriptions: SubscriptionStatusCounts = SubscriptionStatusCounts(
             pending = 1,
             trial = 2,
             active = 3,
@@ -62,6 +60,16 @@ class DashboardScreenRobolectricTest {
             suspended = 1,
             cancelled = 1,
         ),
+    ): DashboardSummary = DashboardSummary(
+        totalProducts = 2,
+        activeProducts = 1,
+        totalTenants = 5,
+        activeTenants = 4,
+        totalDevices = 9,
+        activeDevices = 7,
+        pendingDevices = pendingDevices,
+        licensesByStatus = LicenseStatusCounts(issued = 1, active = 4, suspended = 1, revoked = 2, superseded = 3),
+        subscriptionsByStatus = subscriptions,
         paymentsByStatus = PaymentStatusCounts(
             recorded = 1,
             pendingVerification = 2,
@@ -111,36 +119,46 @@ class DashboardScreenRobolectricTest {
     }
 
     @Test
+    fun `singleProblematicStatusOrNull returns exact filter only when one status is non-zero`() {
+        assertNull(singleProblematicStatusOrNull(SubscriptionStatusCounts()))
+        assertEquals(SubscriptionStatus.GRACE, singleProblematicStatusOrNull(SubscriptionStatusCounts(grace = 2)))
+        assertEquals(SubscriptionStatus.EXPIRED, singleProblematicStatusOrNull(SubscriptionStatusCounts(expired = 1)))
+        assertEquals(SubscriptionStatus.SUSPENDED, singleProblematicStatusOrNull(SubscriptionStatusCounts(suspended = 4)))
+        assertNull(singleProblematicStatusOrNull(SubscriptionStatusCounts(grace = 1, expired = 1)))
+        assertNull(singleProblematicStatusOrNull(SubscriptionStatusCounts(expired = 2, suspended = 1)))
+    }
+
+    @Test
     @Config(sdk = [35], qualifiers = "w360dp-h800dp")
-    fun `dashboard shows exact local counts, Indonesian labels, and separate domains on phone portrait`() {
+    fun `simplified beranda shows summary, 4 attention items, max 3 activities, and quick access`() {
         var openedAudit = false
-        var openedLicenses = false
-        var openedSubscriptions = false
-        var openedPayments = false
-        var openedCredits = false
         var openedProducts = false
-        var openedTenants = false
-        var openedDevices = false
         var openedQr = false
+        var openedPendingActivations = false
+        var openedPendingPayments = false
+        var openedProblemSubs = false
+        var receivedSubFilter: SubscriptionStatus? = SubscriptionStatus.ACTIVE
+        var openedSuspendedLicenses = false
         var refreshed = false
 
         composeRule.setContent {
             AdminAppTheme {
                 DashboardScreenContent(
-                    state = DashboardUiState(isLoading = false, summary = sampleSummary(eventCount = 7)),
+                    state = DashboardUiState(isLoading = false, summary = sampleSummary(eventCount = 5)),
                     onNavigateBack = {},
                     onLockApp = {},
                     onRefresh = { refreshed = true },
                     showBackButton = false,
-                    onOpenLicenses = { openedLicenses = true },
                     onOpenAudit = { openedAudit = true },
                     onOpenProducts = { openedProducts = true },
-                    onOpenTenants = { openedTenants = true },
-                    onOpenDevices = { openedDevices = true },
-                    onOpenSubscriptions = { openedSubscriptions = true },
-                    onOpenPayments = { openedPayments = true },
-                    onOpenCredits = { openedCredits = true },
                     onOpenQrScanner = { openedQr = true },
+                    onOpenPendingActivations = { openedPendingActivations = true },
+                    onOpenPendingPayments = { openedPendingPayments = true },
+                    onOpenProblemSubscriptions = { filter ->
+                        openedProblemSubs = true
+                        receivedSubFilter = filter
+                    },
+                    onOpenSuspendedLicenses = { openedSuspendedLicenses = true },
                 )
             }
         }
@@ -151,6 +169,7 @@ class DashboardScreenRobolectricTest {
         composeRule.onNodeWithText("Langganan SaaS", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Sinkronisasi server", substring = true).assertDoesNotExist()
 
+        // 1. Ringkasan (Produk, Usaha Terdaftar, Perangkat)
         composeRule.onNodeWithTag("dashboard_metric_products")
             .assert(hasAnyDescendant(hasText("Produk")))
             .assert(hasAnyDescendant(hasText("2")))
@@ -161,56 +180,86 @@ class DashboardScreenRobolectricTest {
             .assert(hasAnyDescendant(hasText("Perangkat")))
             .assert(hasAnyDescendant(hasText("7")))
 
-        // Verify Indonesian status badges
-        composeRule.onNodeWithTag("dashboard_licenses_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_license_issued").assert(hasAnyDescendant(hasText("Diterbitkan")))
-        composeRule.onNodeWithTag("dashboard_license_superseded").assert(hasAnyDescendant(hasText("Digantikan")))
+        // Rincian status lengkap sudah dipindahkan ke halaman modul masing-masing
+        composeRule.onNodeWithTag("dashboard_licenses_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dashboard_subscriptions_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dashboard_payments_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dashboard_credits_card").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("dashboard_subscriptions_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Langganan Aplikasi").assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_sub_grace").assert(hasAnyDescendant(hasText("Masa Tenggang")))
-        composeRule.onNodeWithTag("dashboard_sub_trial").assert(hasAnyDescendant(hasText("Uji Coba")))
+        // 2. Perlu Perhatian (4 item)
+        composeRule.onNodeWithTag("dashboard_section_attention").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_attention_pending_activations")
+            .performScrollTo()
+            .assert(hasText("Aktivasi menunggu diproses"))
+            .assert(hasText("3"))
+            .performClick()
+        composeRule.onNodeWithTag("dashboard_attention_pending_payments")
+            .performScrollTo()
+            .assert(hasText("Pembayaran menunggu verifikasi"))
+            .assert(hasText("2"))
+            .performClick()
+        composeRule.onNodeWithTag("dashboard_attention_problem_subscriptions")
+            .performScrollTo()
+            .assert(hasText("Langganan bermasalah"))
+            .assert(hasText("4"))
+            .performClick()
+        composeRule.onNodeWithTag("dashboard_attention_suspended_licenses")
+            .performScrollTo()
+            .assert(hasText("Lisensi ditangguhkan"))
+            .assert(hasText("1"))
+            .performClick()
 
-        composeRule.onNodeWithTag("dashboard_payments_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_pay_recorded").assert(hasAnyDescendant(hasText("Tercatat")))
-        composeRule.onNodeWithTag("dashboard_pay_pending").assert(hasAnyDescendant(hasText("Menunggu Verifikasi")))
-        composeRule.onNodeWithTag("dashboard_pay_verified").assert(hasAnyDescendant(hasText("Terverifikasi")))
-        composeRule.onNodeWithTag("dashboard_pay_rejected").assert(hasAnyDescendant(hasText("Ditolak")))
-        composeRule.onNodeWithTag("dashboard_pay_voided").assert(hasAnyDescendant(hasText("Dibatalkan")))
-
-        composeRule.onNodeWithTag("dashboard_credits_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_credit_exhausted").assert(hasAnyDescendant(hasText("Habis")))
-
-        // Max 5 recent activities displayed
+        // 3. Aktivitas Terbaru (maksimal 3 aktivitas aktual)
         composeRule.onNodeWithTag("dashboard_recent_audit_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Riwayat Aktivitas Terbaru").assertIsDisplayed()
+        composeRule.onNodeWithText("Aktivitas Terbaru").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D1").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D5").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D6").assertDoesNotExist()
-        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D7").assertDoesNotExist()
-
-        // All Buka / Lihat Semua / Refresh / Quick Access callbacks
-        composeRule.onNodeWithTag("dashboard_open_licenses_button").performScrollTo().performClick()
-        composeRule.onNodeWithTag("dashboard_open_subscriptions_button").performScrollTo().performClick()
-        composeRule.onNodeWithTag("dashboard_open_payments_button").performScrollTo().performClick()
-        composeRule.onNodeWithTag("dashboard_open_credits_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D3").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D4").assertDoesNotExist()
+        composeRule.onNodeWithTag("dashboard_recent_audit_EVT-D5").assertDoesNotExist()
         composeRule.onNodeWithTag("dashboard_open_audit_button").performScrollTo().performClick()
+
+        // 4. Akses Cepat (Aktivasi dan Produk)
         composeRule.onNodeWithTag("dashboard_nav_qr_scanner").performScrollTo().performClick()
         composeRule.onNodeWithTag("dashboard_nav_products").performScrollTo().performClick()
-        composeRule.onNodeWithTag("dashboard_nav_tenants").performScrollTo().performClick()
-        composeRule.onNodeWithTag("dashboard_nav_devices").performScrollTo().performClick()
         composeRule.onNodeWithTag("dashboard_refresh_button").performClick()
 
-        assertTrue(openedLicenses)
-        assertTrue(openedSubscriptions)
-        assertTrue(openedPayments)
-        assertTrue(openedCredits)
+        assertTrue(openedPendingActivations)
+        assertTrue(openedPendingPayments)
+        assertTrue(openedProblemSubs)
+        assertNull(receivedSubFilter)
+        assertTrue(openedSuspendedLicenses)
         assertTrue(openedAudit)
         assertTrue(openedQr)
         assertTrue(openedProducts)
-        assertTrue(openedTenants)
-        assertTrue(openedDevices)
         assertTrue(refreshed)
+    }
+
+    @Test
+    fun `problem subscriptions attention card passes exact single status filter`() {
+        var receivedFilter: SubscriptionStatus? = null
+        composeRule.setContent {
+            AdminAppTheme {
+                DashboardScreenContent(
+                    state = DashboardUiState(
+                        isLoading = false,
+                        summary = sampleSummary(
+                            subscriptions = SubscriptionStatusCounts(active = 2, expired = 3),
+                        ),
+                    ),
+                    onNavigateBack = {},
+                    onLockApp = {},
+                    onRefresh = {},
+                    onOpenProblemSubscriptions = { filter -> receivedFilter = filter },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dashboard_attention_problem_subscriptions")
+            .performScrollTo()
+            .assert(hasText("3"))
+            .performClick()
+
+        assertEquals(SubscriptionStatus.EXPIRED, receivedFilter)
     }
 
     @Test
@@ -243,7 +292,7 @@ class DashboardScreenRobolectricTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w800dp-h1280dp")
-    fun `tablet portrait renders bottom bar and two-column Beranda cards`() {
+    fun `tablet portrait renders paired two-column attention cards`() {
         composeRule.setContent {
             AdminAppTheme {
                 DashboardScreenContent(
@@ -256,15 +305,15 @@ class DashboardScreenRobolectricTest {
             }
         }
 
-        val licensesBounds = composeRule.onNodeWithTag("dashboard_licenses_card").getUnclippedBoundsInRoot()
-        val subsBounds = composeRule.onNodeWithTag("dashboard_subscriptions_card").getUnclippedBoundsInRoot()
-        assertTrue(licensesBounds.left < subsBounds.left)
-        assertEquals(licensesBounds.top.value, subsBounds.top.value, 2f)
+        val actBounds = composeRule.onNodeWithTag("dashboard_attention_pending_activations").getUnclippedBoundsInRoot()
+        val payBounds = composeRule.onNodeWithTag("dashboard_attention_pending_payments").getUnclippedBoundsInRoot()
+        assertTrue(actBounds.left < payBounds.left)
+        assertEquals(actBounds.top.value, payBounds.top.value, 2f)
     }
 
     @Test
     @Config(sdk = [35], qualifiers = "w1280dp-h800dp")
-    fun `tablet landscape shows navigation rail and paired two-column Beranda cards`() {
+    fun `tablet landscape shows navigation rail and paired two-column attention cards`() {
         composeRule.setContent {
             AdminAppTheme {
                 val navState = rememberMainNavigationState()
@@ -277,11 +326,13 @@ class DashboardScreenRobolectricTest {
                                 onLockApp = {},
                                 onRefresh = {},
                                 showBackButton = false,
-                                onOpenLicenses = {},
-                                onOpenSubscriptions = {},
-                                onOpenPayments = {},
-                                onOpenCredits = {},
+                                onOpenPendingActivations = {},
+                                onOpenPendingPayments = {},
+                                onOpenProblemSubscriptions = {},
+                                onOpenSuspendedLicenses = {},
                                 onOpenAudit = {},
+                                onOpenQrScanner = {},
+                                onOpenProducts = {},
                             )
                         }
                     }
@@ -292,15 +343,15 @@ class DashboardScreenRobolectricTest {
         composeRule.onNodeWithTag("admin_navigation_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_bottom_nav_bar").assertDoesNotExist()
 
-        val licensesBounds = composeRule.onNodeWithTag("dashboard_licenses_card").getUnclippedBoundsInRoot()
-        val subsBounds = composeRule.onNodeWithTag("dashboard_subscriptions_card").getUnclippedBoundsInRoot()
-        val payBounds = composeRule.onNodeWithTag("dashboard_payments_card").getUnclippedBoundsInRoot()
-        val creditsBounds = composeRule.onNodeWithTag("dashboard_credits_card").getUnclippedBoundsInRoot()
+        val actBounds = composeRule.onNodeWithTag("dashboard_attention_pending_activations").getUnclippedBoundsInRoot()
+        val payBounds = composeRule.onNodeWithTag("dashboard_attention_pending_payments").getUnclippedBoundsInRoot()
+        val subBounds = composeRule.onNodeWithTag("dashboard_attention_problem_subscriptions").getUnclippedBoundsInRoot()
+        val licBounds = composeRule.onNodeWithTag("dashboard_attention_suspended_licenses").getUnclippedBoundsInRoot()
 
-        assertTrue(licensesBounds.left < subsBounds.left)
-        assertTrue(payBounds.left < creditsBounds.left)
-        assertEquals(licensesBounds.top.value, subsBounds.top.value, 2f)
-        assertEquals(payBounds.top.value, creditsBounds.top.value, 2f)
+        assertTrue(actBounds.left < payBounds.left)
+        assertTrue(subBounds.left < licBounds.left)
+        assertEquals(actBounds.top.value, payBounds.top.value, 2f)
+        assertEquals(subBounds.top.value, licBounds.top.value, 2f)
     }
 
     @Test
@@ -337,7 +388,7 @@ class DashboardScreenRobolectricTest {
     }
 
     @Test
-    fun `dashboard empty state displays empty notice and zero activity message`() {
+    fun `dashboard empty state displays empty notice, zero attention counts, and empty activity message`() {
         composeRule.setContent {
             AdminAppTheme {
                 DashboardScreenContent(
@@ -349,6 +400,18 @@ class DashboardScreenRobolectricTest {
             }
         }
         composeRule.onNodeWithTag("dashboard_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_attention_pending_activations")
+            .performScrollTo()
+            .assert(hasText("0"))
+        composeRule.onNodeWithTag("dashboard_attention_pending_payments")
+            .performScrollTo()
+            .assert(hasText("0"))
+        composeRule.onNodeWithTag("dashboard_attention_problem_subscriptions")
+            .performScrollTo()
+            .assert(hasText("0"))
+        composeRule.onNodeWithTag("dashboard_attention_suspended_licenses")
+            .performScrollTo()
+            .assert(hasText("0"))
         composeRule.onNodeWithTag("dashboard_recent_audit_empty").performScrollTo().assertIsDisplayed()
     }
 

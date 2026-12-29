@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.domain.model.CreditLedgerEntry
+import com.sumberbarokah.adminapp.core.ui.ModuleStatusSummaryStrip
+import com.sumberbarokah.adminapp.core.ui.creditStatusSummaryItems
 import com.sumberbarokah.adminapp.domain.model.CreditLot
 import com.sumberbarokah.adminapp.domain.model.CreditLotStatus
 import com.sumberbarokah.adminapp.feature.plans.CommercialFormatters
@@ -476,6 +478,11 @@ private fun CreditListPane(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allLots.size,
+                            items = creditStatusSummaryItems(uiState.allLots.map { it.lot.status }),
+                            testTag = "credits_status_summary_card",
+                        )
                     }
                 }
             }
@@ -483,6 +490,7 @@ private fun CreditListPane(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -503,6 +511,11 @@ private fun CreditListPane(
                                 Text(text = stringResource(id = R.string.credits_clear_filters_button))
                             }
                         }
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allLots.size,
+                            items = creditStatusSummaryItems(uiState.allLots.map { it.lot.status }),
+                            testTag = "credits_status_summary_card",
+                        )
                     }
                 }
             }
@@ -512,6 +525,13 @@ private fun CreditListPane(
                     contentPadding = PaddingValues(bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "credits_status_summary") {
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allLots.size,
+                            items = creditStatusSummaryItems(uiState.allLots.map { it.lot.status }),
+                            testTag = "credits_status_summary_card",
+                        )
+                    }
                     items(uiState.filteredLots, key = { it.lot.id }) { summary ->
                         val isSelected = summary.lot.id == uiState.selectedLotId
                         Card(

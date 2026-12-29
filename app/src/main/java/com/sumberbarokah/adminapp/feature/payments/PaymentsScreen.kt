@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -66,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.domain.model.Payment
+import com.sumberbarokah.adminapp.core.ui.ModuleStatusSummaryStrip
+import com.sumberbarokah.adminapp.core.ui.paymentStatusSummaryItems
 import com.sumberbarokah.adminapp.domain.model.PaymentStatus
 import com.sumberbarokah.adminapp.domain.model.Tenant
 import com.sumberbarokah.adminapp.feature.plans.CommercialFormatters
@@ -494,6 +497,7 @@ private fun PaymentListPane(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -526,6 +530,11 @@ private fun PaymentListPane(
                         ) {
                             Text(stringResource(id = R.string.payments_record_button))
                         }
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allPayments.size,
+                            items = paymentStatusSummaryItems(uiState.allPayments.map { it.status }),
+                            testTag = "payments_status_summary_card",
+                        )
                     }
                 }
             }
@@ -533,6 +542,7 @@ private fun PaymentListPane(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -551,6 +561,11 @@ private fun PaymentListPane(
                         ) {
                             Text(stringResource(id = R.string.payments_clear_filters_button))
                         }
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allPayments.size,
+                            items = paymentStatusSummaryItems(uiState.allPayments.map { it.status }),
+                            testTag = "payments_status_summary_card",
+                        )
                     }
                 }
             }
@@ -562,6 +577,13 @@ private fun PaymentListPane(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "payments_status_summary") {
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allPayments.size,
+                            items = paymentStatusSummaryItems(uiState.allPayments.map { it.status }),
+                            testTag = "payments_status_summary_card",
+                        )
+                    }
                     items(uiState.filteredPayments, key = { it.id }) { payment ->
                         PaymentListCard(
                             payment = payment,

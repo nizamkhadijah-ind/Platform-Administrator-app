@@ -1,6 +1,7 @@
 package com.sumberbarokah.adminapp.feature.dashboard
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,29 +26,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Token
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,6 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +80,6 @@ import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.core.ui.theme.AdminError
 import com.sumberbarokah.adminapp.core.ui.theme.AdminErrorContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
-import com.sumberbarokah.adminapp.core.ui.theme.AdminInfoContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
@@ -92,12 +87,14 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
 import com.sumberbarokah.adminapp.domain.model.AuditEvent
 import com.sumberbarokah.adminapp.domain.model.AuditOutcome
 import com.sumberbarokah.adminapp.domain.model.DashboardSummary
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatusCounts
 import com.sumberbarokah.adminapp.domain.usecase.audit.SafeAuditMetadataFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val MAX_RECENT_AUDIT_ITEMS = 5
+private const val MAX_RECENT_AUDIT_ITEMS = 3
 
 @Composable
 fun DashboardScreen(
@@ -107,15 +104,13 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     onOpenSecuritySettings: (() -> Unit)? = null,
-    onOpenLicenses: (() -> Unit)? = null,
     onOpenAudit: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
-    onOpenTenants: (() -> Unit)? = null,
-    onOpenDevices: (() -> Unit)? = null,
-    onOpenSubscriptions: (() -> Unit)? = null,
-    onOpenPayments: (() -> Unit)? = null,
-    onOpenCredits: (() -> Unit)? = null,
     onOpenQrScanner: (() -> Unit)? = null,
+    onOpenPendingActivations: (() -> Unit)? = null,
+    onOpenPendingPayments: (() -> Unit)? = null,
+    onOpenProblemSubscriptions: ((SubscriptionStatus?) -> Unit)? = null,
+    onOpenSuspendedLicenses: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     DashboardScreenContent(
@@ -126,19 +121,17 @@ fun DashboardScreen(
         modifier = modifier,
         showBackButton = showBackButton,
         onOpenSecuritySettings = onOpenSecuritySettings,
-        onOpenLicenses = onOpenLicenses,
         onOpenAudit = onOpenAudit,
         onOpenProducts = onOpenProducts,
-        onOpenTenants = onOpenTenants,
-        onOpenDevices = onOpenDevices,
-        onOpenSubscriptions = onOpenSubscriptions,
-        onOpenPayments = onOpenPayments,
-        onOpenCredits = onOpenCredits,
         onOpenQrScanner = onOpenQrScanner,
+        onOpenPendingActivations = onOpenPendingActivations,
+        onOpenPendingPayments = onOpenPendingPayments,
+        onOpenProblemSubscriptions = onOpenProblemSubscriptions,
+        onOpenSuspendedLicenses = onOpenSuspendedLicenses,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreenContent(
     state: DashboardUiState,
@@ -148,15 +141,13 @@ fun DashboardScreenContent(
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
     onOpenSecuritySettings: (() -> Unit)? = null,
-    onOpenLicenses: (() -> Unit)? = null,
     onOpenAudit: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
-    onOpenTenants: (() -> Unit)? = null,
-    onOpenDevices: (() -> Unit)? = null,
-    onOpenSubscriptions: (() -> Unit)? = null,
-    onOpenPayments: (() -> Unit)? = null,
-    onOpenCredits: (() -> Unit)? = null,
     onOpenQrScanner: (() -> Unit)? = null,
+    onOpenPendingActivations: (() -> Unit)? = null,
+    onOpenPendingPayments: (() -> Unit)? = null,
+    onOpenProblemSubscriptions: ((SubscriptionStatus?) -> Unit)? = null,
+    onOpenSuspendedLicenses: (() -> Unit)? = null,
 ) {
     val isInitialLoading = state.isLoading && state.summary == null
     val isRefreshing = state.isLoading && state.summary != null
@@ -323,12 +314,16 @@ fun DashboardScreenContent(
             else -> {
                 val summary = state.summary ?: DashboardSummary()
                 val isEmptySummary = remember(summary) { summary.isAllEmpty() }
-                val licenseRows = buildLicenseRows(summary)
-                val subscriptionRows = buildSubscriptionRows(summary)
-                val paymentRows = buildPaymentRows(summary)
-                val creditRows = buildCreditRows(summary)
                 val recentEvents = remember(summary.recentAuditEvents) {
                     summary.recentAuditEvents.take(MAX_RECENT_AUDIT_ITEMS)
+                }
+                val problemSubscriptionsCount = remember(summary.subscriptionsByStatus) {
+                    summary.subscriptionsByStatus.grace +
+                        summary.subscriptionsByStatus.expired +
+                        summary.subscriptionsByStatus.suspended
+                }
+                val problemSubscriptionsTargetStatus = remember(summary.subscriptionsByStatus) {
+                    singleProblematicStatusOrNull(summary.subscriptionsByStatus)
                 }
 
                 Column(
@@ -372,7 +367,7 @@ fun DashboardScreenContent(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            // 2. Informasi penyimpanan lokal
+                            // Informasi penyimpanan lokal
                             LocalStorageBanner(computedAtEpochMs = summary.computedAtEpochMs)
 
                             // State kosong jika belum ada data sama sekali di database lokal
@@ -380,145 +375,52 @@ fun DashboardScreenContent(
                                 EmptyDashboardBanner()
                             }
 
-                            // 3. Ringkasan registrasi (Produk, Usaha Terdaftar, Perangkat)
+                            // 1. Ringkasan (Produk, Usaha Terdaftar, Perangkat)
                             Text(
                                 text = stringResource(id = R.string.dashboard_section_overview),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("dashboard_section_overview"),
                             )
                             RegistrationSummarySection(
                                 summary = summary,
                                 stacked = stackRegistryCards,
                             )
 
-                            // 4. Status Lisensi, 5. Langganan Aplikasi, 6. Pembayaran, 7. Kredit Mitra
-                            if (useTwoColumns) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    StatusBreakdownCard(
-                                        title = stringResource(id = R.string.dashboard_section_licenses),
-                                        subtitle = stringResource(id = R.string.dashboard_total_label, summary.licensesByStatus.total),
-                                        icon = Icons.Outlined.VerifiedUser,
-                                        actionLabel = onOpenLicenses?.let { stringResource(id = R.string.dashboard_open_module) },
-                                        onActionClick = onOpenLicenses,
-                                        actionTestTag = "dashboard_open_licenses_button",
-                                        testTag = "dashboard_licenses_card",
-                                        rows = licenseRows,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                    )
-                                    StatusBreakdownCard(
-                                        title = stringResource(id = R.string.dashboard_section_subscriptions),
-                                        subtitle = stringResource(id = R.string.dashboard_total_label, summary.subscriptionsByStatus.total),
-                                        icon = Icons.Outlined.CreditCard,
-                                        actionLabel = onOpenSubscriptions?.let { stringResource(id = R.string.dashboard_open_module) },
-                                        onActionClick = onOpenSubscriptions,
-                                        actionTestTag = "dashboard_open_subscriptions_button",
-                                        testTag = "dashboard_subscriptions_card",
-                                        rows = subscriptionRows,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                    )
-                                }
+                            // 2. Perlu Perhatian (4 item yang membutuhkan tindakan admin)
+                            Text(
+                                text = stringResource(id = R.string.dashboard_section_attention),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("dashboard_section_attention"),
+                            )
+                            AttentionSection(
+                                pendingActivations = summary.pendingDevices,
+                                pendingPayments = summary.paymentsByStatus.pendingVerification,
+                                problemSubscriptions = problemSubscriptionsCount,
+                                suspendedLicenses = summary.licensesByStatus.suspended,
+                                twoColumns = useTwoColumns,
+                                onOpenPendingActivations = onOpenPendingActivations,
+                                onOpenPendingPayments = onOpenPendingPayments,
+                                onOpenProblemSubscriptions = onOpenProblemSubscriptions?.let { callback ->
+                                    { callback(problemSubscriptionsTargetStatus) }
+                                },
+                                onOpenSuspendedLicenses = onOpenSuspendedLicenses,
+                            )
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    StatusBreakdownCard(
-                                        title = stringResource(id = R.string.dashboard_section_payments),
-                                        subtitle = stringResource(id = R.string.dashboard_total_label, summary.paymentsByStatus.total),
-                                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                                        actionLabel = onOpenPayments?.let { stringResource(id = R.string.dashboard_open_module) },
-                                        onActionClick = onOpenPayments,
-                                        actionTestTag = "dashboard_open_payments_button",
-                                        testTag = "dashboard_payments_card",
-                                        rows = paymentRows,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                    )
-                                    StatusBreakdownCard(
-                                        title = stringResource(id = R.string.dashboard_section_credits),
-                                        subtitle = stringResource(id = R.string.dashboard_total_label, summary.creditLotsByStatus.total),
-                                        description = stringResource(id = R.string.dashboard_credits_separation_note),
-                                        icon = Icons.Outlined.Token,
-                                        actionLabel = onOpenCredits?.let { stringResource(id = R.string.dashboard_open_module) },
-                                        onActionClick = onOpenCredits,
-                                        actionTestTag = "dashboard_open_credits_button",
-                                        testTag = "dashboard_credits_card",
-                                        rows = creditRows,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                    )
-                                }
-                            } else {
-                                StatusBreakdownCard(
-                                    title = stringResource(id = R.string.dashboard_section_licenses),
-                                    subtitle = stringResource(id = R.string.dashboard_total_label, summary.licensesByStatus.total),
-                                    icon = Icons.Outlined.VerifiedUser,
-                                    actionLabel = onOpenLicenses?.let { stringResource(id = R.string.dashboard_open_module) },
-                                    onActionClick = onOpenLicenses,
-                                    actionTestTag = "dashboard_open_licenses_button",
-                                    testTag = "dashboard_licenses_card",
-                                    rows = licenseRows,
-                                )
-                                StatusBreakdownCard(
-                                    title = stringResource(id = R.string.dashboard_section_subscriptions),
-                                    subtitle = stringResource(id = R.string.dashboard_total_label, summary.subscriptionsByStatus.total),
-                                    icon = Icons.Outlined.CreditCard,
-                                    actionLabel = onOpenSubscriptions?.let { stringResource(id = R.string.dashboard_open_module) },
-                                    onActionClick = onOpenSubscriptions,
-                                    actionTestTag = "dashboard_open_subscriptions_button",
-                                    testTag = "dashboard_subscriptions_card",
-                                    rows = subscriptionRows,
-                                )
-                                StatusBreakdownCard(
-                                    title = stringResource(id = R.string.dashboard_section_payments),
-                                    subtitle = stringResource(id = R.string.dashboard_total_label, summary.paymentsByStatus.total),
-                                    icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                                    actionLabel = onOpenPayments?.let { stringResource(id = R.string.dashboard_open_module) },
-                                    onActionClick = onOpenPayments,
-                                    actionTestTag = "dashboard_open_payments_button",
-                                    testTag = "dashboard_payments_card",
-                                    rows = paymentRows,
-                                )
-                                StatusBreakdownCard(
-                                    title = stringResource(id = R.string.dashboard_section_credits),
-                                    subtitle = stringResource(id = R.string.dashboard_total_label, summary.creditLotsByStatus.total),
-                                    description = stringResource(id = R.string.dashboard_credits_separation_note),
-                                    icon = Icons.Outlined.Token,
-                                    actionLabel = onOpenCredits?.let { stringResource(id = R.string.dashboard_open_module) },
-                                    onActionClick = onOpenCredits,
-                                    actionTestTag = "dashboard_open_credits_button",
-                                    testTag = "dashboard_credits_card",
-                                    rows = creditRows,
-                                )
-                            }
-
-                            // 8. Riwayat Aktivitas Terbaru (maksimal 5 aktivitas aktual)
+                            // 3. Aktivitas Terbaru (maksimal 3 aktivitas aktual)
                             RecentActivityCard(
                                 totalEvents = summary.totalAuditEvents,
                                 events = recentEvents,
                                 onOpenAudit = onOpenAudit,
                             )
 
-                            // Akses cepat opsional agar seluruh tautan existing tetap tersedia
+                            // 4. Akses Cepat (Aktivasi & Produk)
                             QuickAccessSection(
                                 onOpenQrScanner = onOpenQrScanner,
                                 onOpenProducts = onOpenProducts,
-                                onOpenTenants = onOpenTenants,
-                                onOpenDevices = onOpenDevices,
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
@@ -743,139 +645,217 @@ private fun SummaryMetricCard(
     }
 }
 
-private data class StatusCountRow(
-    val internalStatus: String,
+private data class AttentionItemSpec(
+    val title: String,
+    val subtitle: String,
     val count: Int,
-    val containerColor: Color,
-    val contentColor: Color,
     val icon: ImageVector,
+    val activeAccentContainer: Color,
+    val activeAccentContent: Color,
     val testTag: String,
+    val onClick: (() -> Unit)?,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatusBreakdownCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    actionLabel: String?,
-    onActionClick: (() -> Unit)?,
-    actionTestTag: String,
-    testTag: String,
-    rows: List<StatusCountRow>,
-    modifier: Modifier = Modifier,
-    description: String? = null,
+private fun AttentionSection(
+    pendingActivations: Int,
+    pendingPayments: Int,
+    problemSubscriptions: Int,
+    suspendedLicenses: Int,
+    twoColumns: Boolean,
+    onOpenPendingActivations: (() -> Unit)?,
+    onOpenPendingPayments: (() -> Unit)?,
+    onOpenProblemSubscriptions: (() -> Unit)?,
+    onOpenSuspendedLicenses: (() -> Unit)?,
 ) {
+    val items = listOf(
+        AttentionItemSpec(
+            title = stringResource(id = R.string.dashboard_attention_pending_activations),
+            subtitle = stringResource(id = R.string.dashboard_attention_pending_activations_sub),
+            count = pendingActivations,
+            icon = Icons.Outlined.Devices,
+            activeAccentContainer = AdminWarningContainer,
+            activeAccentContent = AdminWarning,
+            testTag = "dashboard_attention_pending_activations",
+            onClick = onOpenPendingActivations,
+        ),
+        AttentionItemSpec(
+            title = stringResource(id = R.string.dashboard_attention_pending_payments),
+            subtitle = stringResource(id = R.string.dashboard_attention_pending_payments_sub),
+            count = pendingPayments,
+            icon = Icons.Outlined.Payments,
+            activeAccentContainer = AdminWarningContainer,
+            activeAccentContent = AdminWarning,
+            testTag = "dashboard_attention_pending_payments",
+            onClick = onOpenPendingPayments,
+        ),
+        AttentionItemSpec(
+            title = stringResource(id = R.string.dashboard_attention_problem_subscriptions),
+            subtitle = stringResource(id = R.string.dashboard_attention_problem_subscriptions_sub),
+            count = problemSubscriptions,
+            icon = Icons.Filled.Warning,
+            activeAccentContainer = AdminErrorContainer,
+            activeAccentContent = AdminError,
+            testTag = "dashboard_attention_problem_subscriptions",
+            onClick = onOpenProblemSubscriptions,
+        ),
+        AttentionItemSpec(
+            title = stringResource(id = R.string.dashboard_attention_suspended_licenses),
+            subtitle = stringResource(id = R.string.dashboard_attention_suspended_licenses_sub),
+            count = suspendedLicenses,
+            icon = Icons.Filled.PauseCircle,
+            activeAccentContainer = AdminErrorContainer,
+            activeAccentContent = AdminError,
+            testTag = "dashboard_attention_suspended_licenses",
+            onClick = onOpenSuspendedLicenses,
+        ),
+    )
+
+    if (twoColumns) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AttentionCard(
+                    spec = items[0],
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                AttentionCard(
+                    spec = items[1],
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AttentionCard(
+                    spec = items[2],
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                AttentionCard(
+                    spec = items[3],
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEach { item ->
+                AttentionCard(
+                    spec = item,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttentionCard(
+    spec: AttentionItemSpec,
+    modifier: Modifier = Modifier,
+) {
+    val hasAction = spec.count > 0
+    val badgeBg = if (hasAction) spec.activeAccentContainer else MaterialTheme.colorScheme.surfaceVariant
+    val badgeFg = if (hasAction) spec.activeAccentContent else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = if (hasAction) {
+        spec.activeAccentContent.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .fillMaxWidth()
-            .testTag(testTag),
+            .heightIn(min = 64.dp)
+            .testTag(spec.testTag)
+            .let { base ->
+                if (spec.onClick != null) {
+                    base.clickable(role = Role.Button, onClick = spec.onClick)
+                } else {
+                    base.semantics(mergeDescendants = true) {}
+                }
+            },
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = badgeBg,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (actionLabel != null && onActionClick != null) {
-                    TextButton(
-                        onClick = onActionClick,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag(actionTestTag),
-                    ) {
-                        Text(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
-
-            if (!description.isNullOrBlank()) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(20.dp),
                 )
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                rows.forEach { row ->
-                    val label = DashboardStatusLabels.statusLabel(row.internalStatus)
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = row.containerColor,
-                        modifier = Modifier.testTag(row.testTag),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = row.icon,
-                                contentDescription = null,
-                                tint = row.contentColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = row.contentColor,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = row.count.toString(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = row.contentColor,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = spec.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = badgeBg,
+            ) {
+                Text(
+                    text = spec.count.toString(),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = badgeFg,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    maxLines = 1,
+                )
+            }
+            if (spec.onClick != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -1068,14 +1048,8 @@ private fun RecentAuditRow(event: AuditEvent) {
 private fun QuickAccessSection(
     onOpenQrScanner: (() -> Unit)?,
     onOpenProducts: (() -> Unit)?,
-    onOpenTenants: (() -> Unit)?,
-    onOpenDevices: (() -> Unit)?,
 ) {
-    val hasLinks = onOpenProducts != null ||
-        onOpenTenants != null ||
-        onOpenDevices != null ||
-        onOpenQrScanner != null
-    if (!hasLinks) return
+    if (onOpenQrScanner == null && onOpenProducts == null) return
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -1088,13 +1062,17 @@ private fun QuickAccessSection(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (onOpenQrScanner != null) {
-                OutlinedButton(
+                Button(
                     onClick = onOpenQrScanner,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("dashboard_nav_qr_scanner"),
                 ) {
-                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(id = R.string.dashboard_nav_qr_scanner))
                 }
@@ -1106,74 +1084,33 @@ private fun QuickAccessSection(
                         .heightIn(min = 48.dp)
                         .testTag("dashboard_nav_products"),
                 ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Inventory2,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(id = R.string.dashboard_metric_products))
-                }
-            }
-            if (onOpenTenants != null) {
-                OutlinedButton(
-                    onClick = onOpenTenants,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("dashboard_nav_tenants"),
-                ) {
-                    Text(stringResource(id = R.string.dashboard_metric_tenants))
-                }
-            }
-            if (onOpenDevices != null) {
-                OutlinedButton(
-                    onClick = onOpenDevices,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("dashboard_nav_devices"),
-                ) {
-                    Text(stringResource(id = R.string.dashboard_metric_devices))
                 }
             }
         }
     }
 }
 
-@Composable
-private fun buildLicenseRows(summary: DashboardSummary): List<StatusCountRow> = listOf(
-    StatusCountRow("ISSUED", summary.licensesByStatus.issued, AdminInfoContainer, AdminInfo, Icons.Filled.Info, "dashboard_license_issued"),
-    StatusCountRow("ACTIVE", summary.licensesByStatus.active, AdminSuccessContainer, AdminSuccess, Icons.Filled.CheckCircle, "dashboard_license_active"),
-    StatusCountRow("SUSPENDED", summary.licensesByStatus.suspended, AdminWarningContainer, AdminWarning, Icons.Filled.PauseCircle, "dashboard_license_suspended"),
-    StatusCountRow("REVOKED", summary.licensesByStatus.revoked, AdminErrorContainer, AdminError, Icons.Filled.Block, "dashboard_license_revoked"),
-    StatusCountRow("SUPERSEDED", summary.licensesByStatus.superseded, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Filled.SwapHoriz, "dashboard_license_superseded"),
-)
-
-@Composable
-private fun buildSubscriptionRows(summary: DashboardSummary): List<StatusCountRow> = listOf(
-    StatusCountRow("ACTIVE", summary.subscriptionsByStatus.active, AdminSuccessContainer, AdminSuccess, Icons.Filled.CheckCircle, "dashboard_sub_active"),
-    StatusCountRow("GRACE", summary.subscriptionsByStatus.grace, AdminWarningContainer, AdminWarning, Icons.Filled.Schedule, "dashboard_sub_grace"),
-    StatusCountRow("EXPIRED", summary.subscriptionsByStatus.expired, AdminErrorContainer, AdminError, Icons.Filled.Error, "dashboard_sub_expired"),
-    StatusCountRow("TRIAL", summary.subscriptionsByStatus.trial, AdminInfoContainer, AdminInfo, Icons.Filled.Info, "dashboard_sub_trial"),
-    StatusCountRow("PENDING", summary.subscriptionsByStatus.pending, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Filled.HourglassEmpty, "dashboard_sub_pending"),
-    StatusCountRow("SUSPENDED", summary.subscriptionsByStatus.suspended, AdminWarningContainer, AdminWarning, Icons.Filled.PauseCircle, "dashboard_sub_suspended"),
-    StatusCountRow("CANCELLED", summary.subscriptionsByStatus.cancelled, AdminErrorContainer, AdminError, Icons.Filled.Cancel, "dashboard_sub_cancelled"),
-)
-
-@Composable
-private fun buildPaymentRows(summary: DashboardSummary): List<StatusCountRow> = listOf(
-    StatusCountRow("RECORDED", summary.paymentsByStatus.recorded, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, Icons.Filled.Info, "dashboard_pay_recorded"),
-    StatusCountRow("PENDING_VERIFICATION", summary.paymentsByStatus.pendingVerification, AdminWarningContainer, AdminWarning, Icons.Filled.HourglassEmpty, "dashboard_pay_pending"),
-    StatusCountRow("VERIFIED", summary.paymentsByStatus.verified, AdminSuccessContainer, AdminSuccess, Icons.Filled.CheckCircle, "dashboard_pay_verified"),
-    StatusCountRow("REJECTED", summary.paymentsByStatus.rejected, AdminErrorContainer, AdminError, Icons.Filled.Cancel, "dashboard_pay_rejected"),
-    StatusCountRow("VOIDED", summary.paymentsByStatus.voided, AdminErrorContainer, AdminError, Icons.Filled.Block, "dashboard_pay_voided"),
-)
-
-@Composable
-private fun buildCreditRows(summary: DashboardSummary): List<StatusCountRow> = listOf(
-    StatusCountRow("ACTIVE", summary.creditLotsByStatus.active, AdminSuccessContainer, AdminSuccess, Icons.Filled.CheckCircle, "dashboard_credit_active"),
-    StatusCountRow("EXHAUSTED", summary.creditLotsByStatus.exhausted, AdminWarningContainer, AdminWarning, Icons.Filled.Warning, "dashboard_credit_exhausted"),
-    StatusCountRow("EXPIRED", summary.creditLotsByStatus.expired, AdminErrorContainer, AdminError, Icons.Filled.Schedule, "dashboard_credit_expired"),
-    StatusCountRow("REVOKED", summary.creditLotsByStatus.revoked, AdminErrorContainer, AdminError, Icons.Filled.Block, "dashboard_credit_revoked"),
-)
+internal fun singleProblematicStatusOrNull(counts: SubscriptionStatusCounts): SubscriptionStatus? {
+    val activeStatuses = buildList {
+        if (counts.grace > 0) add(SubscriptionStatus.GRACE)
+        if (counts.expired > 0) add(SubscriptionStatus.EXPIRED)
+        if (counts.suspended > 0) add(SubscriptionStatus.SUSPENDED)
+    }
+    return activeStatuses.singleOrNull()
+}
 
 private fun DashboardSummary.isAllEmpty(): Boolean =
     totalProducts == 0 &&
         totalTenants == 0 &&
         totalDevices == 0 &&
+        pendingDevices == 0 &&
         licensesByStatus.total == 0 &&
         subscriptionsByStatus.total == 0 &&
         paymentsByStatus.total == 0 &&

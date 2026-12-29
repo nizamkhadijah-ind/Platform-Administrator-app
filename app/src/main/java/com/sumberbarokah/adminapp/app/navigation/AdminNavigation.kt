@@ -111,7 +111,9 @@ enum class MainTab(
     ),
 }
 
-enum class AppDestination(val isTopLevel: Boolean) {
+enum class AppDestination(
+    val isTopLevel: Boolean,
+) {
     // 5 Halaman utama navigasi
     DASHBOARD(isTopLevel = true),
     ACTIVATION(isTopLevel = true),
@@ -134,6 +136,16 @@ enum class AppDestination(val isTopLevel: Boolean) {
     LICENSES(isTopLevel = false),
     AUDIT(isTopLevel = false),
     BACKUP(isTopLevel = false),
+    ;
+
+    val parentTab: MainTab
+        get() = when (this) {
+            DASHBOARD -> MainTab.DASHBOARD
+            ACTIVATION -> MainTab.ACTIVATION
+            MASTER_DATA, PRODUCTS, TENANTS, DEVICES, PLANS -> MainTab.MASTER_DATA
+            SUBSCRIPTIONS_HUB, SUBSCRIPTIONS, PAYMENTS -> MainTab.SUBSCRIPTIONS
+            MORE, CREDITS, LICENSES, AUDIT, BACKUP -> MainTab.MORE
+        }
 }
 
 enum class MoreCategory {
@@ -165,6 +177,9 @@ class MainNavigationState(
 
     val currentDestination: AppDestination
         get() = subPageStack.lastOrNull() ?: activeTab.rootDestination
+
+    val activeParentTab: MainTab
+        get() = currentDestination.parentTab
 
     val isTopLevelVisible: Boolean
         get() = subPageStack.isEmpty()
@@ -254,11 +269,13 @@ fun rememberMainNavigationState(): MainNavigationState =
     }
 
 /**
- * Kerangka navigasi adaptif Platform Administrator:
- * - Ponsel (`maxWidth < 840.dp`): Bottom Navigation Bar M3 (5 item).
- * - Tablet (`maxWidth >= 840.dp`): Navigation Rail di sisi kiri (5 item).
- * - Halaman detail/sub-modul: navigasi utama disembunyikan agar tidak berkonflik dengan
- *   pola TopAppBar + back navigation pada layar detail.
+ * Kerangka navigasi adaptif permanen Platform Administrator:
+ * - Ponsel (`maxWidth < 840.dp`): Bottom Navigation Bar M3 (5 item) selalu terlihat pada
+ *   halaman utama, subkategori, daftar, detail, dan formulir.
+ * - Tablet (`maxWidth >= 840.dp`): Navigation Rail di sisi kiri (5 item) tetap terlihat
+ *   pada halaman utama maupun halaman turunan.
+ * - Indikator tab aktif selalu mengikuti kategori induk halaman yang sedang dibuka.
+ * - Layar kunci aplikasi / autentikasi berada di luar shell ini (`SecurityGateHost`).
  */
 @Composable
 fun AdminNavigationShell(
@@ -267,12 +284,12 @@ fun AdminNavigationShell(
     content: @Composable (AppDestination) -> Unit,
 ) {
     val destination = navState.currentDestination
-    val showChrome = navState.isTopLevelVisible
+    val highlightedTab = navState.activeParentTab
 
     // Sub-halaman dan QrScannerScreen memiliki BackHandler internal masing-masing.
     // BackHandler di sini hanya aktif untuk tab utama selain Aktivasi agar BackupScreen
     // tetap dapat memblokir tombol kembali saat proses restore sedang berjalan.
-    val enableRootBackHandler = showChrome &&
+    val enableRootBackHandler = navState.isTopLevelVisible &&
         destination != AppDestination.ACTIVATION &&
         navState.canNavigateBack
     BackHandler(enabled = enableRootBackHandler) {
@@ -286,10 +303,10 @@ fun AdminNavigationShell(
     ) {
         val useRail = maxWidth >= 840.dp
 
-        if (useRail && showChrome) {
+        if (useRail) {
             Row(modifier = Modifier.fillMaxSize()) {
                 AdminNavigationRail(
-                    activeTab = navState.activeTab,
+                    activeTab = highlightedTab,
                     onSelectTab = navState::selectTab,
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.outline)
@@ -305,28 +322,20 @@ fun AdminNavigationShell(
         } else {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                contentWindowInsets = if (showChrome) WindowInsets.navigationBars else WindowInsets(0.dp),
+                contentWindowInsets = WindowInsets.navigationBars,
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (showChrome) {
-                        AdminBottomNavigationBar(
-                            activeTab = navState.activeTab,
-                            onSelectTab = navState::selectTab,
-                        )
-                    }
+                    AdminBottomNavigationBar(
+                        activeTab = highlightedTab,
+                        onSelectTab = navState::selectTab,
+                    )
                 },
             ) { innerPadding ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .then(
-                            if (showChrome) {
-                                Modifier.consumeWindowInsets(innerPadding)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .consumeWindowInsets(innerPadding),
                 ) {
                     content(destination)
                 }

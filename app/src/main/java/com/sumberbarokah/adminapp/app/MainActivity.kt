@@ -15,6 +15,10 @@ import com.sumberbarokah.adminapp.app.navigation.MoreHubScreen
 import com.sumberbarokah.adminapp.app.navigation.SubscriptionsHubScreen
 import com.sumberbarokah.adminapp.app.navigation.rememberMainNavigationState
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
+import com.sumberbarokah.adminapp.domain.model.DeviceStatus
+import com.sumberbarokah.adminapp.domain.model.LicenseStatus
+import com.sumberbarokah.adminapp.domain.model.PaymentStatus
+import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
 import com.sumberbarokah.adminapp.feature.audit.AuditScreen
 import com.sumberbarokah.adminapp.feature.audit.AuditViewModel
 import com.sumberbarokah.adminapp.feature.backup.BackupScreen
@@ -84,15 +88,25 @@ class MainActivity : ComponentActivity() {
                                     onLockApp = onLockApp,
                                     showBackButton = false,
                                     onOpenSecuritySettings = onOpenSecuritySettings,
-                                    onOpenLicenses = { navState.openSubPage(AppDestination.LICENSES) },
                                     onOpenAudit = { navState.openSubPage(AppDestination.AUDIT) },
                                     onOpenProducts = { navState.openSubPage(AppDestination.PRODUCTS) },
-                                    onOpenTenants = { navState.openSubPage(AppDestination.TENANTS) },
-                                    onOpenDevices = { navState.openSubPage(AppDestination.DEVICES) },
-                                    onOpenSubscriptions = { navState.openSubPage(AppDestination.SUBSCRIPTIONS) },
-                                    onOpenPayments = { navState.openSubPage(AppDestination.PAYMENTS) },
-                                    onOpenCredits = { navState.openSubPage(AppDestination.CREDITS) },
                                     onOpenQrScanner = { navState.selectTab(MainTab.ACTIVATION) },
+                                    onOpenPendingActivations = {
+                                        devicesViewModel.updateStatusFilter(DeviceStatus.PENDING)
+                                        navState.openSubPage(AppDestination.DEVICES)
+                                    },
+                                    onOpenPendingPayments = {
+                                        paymentsViewModel.onStatusFilterSelected(PaymentStatus.PENDING_VERIFICATION)
+                                        navState.openSubPage(AppDestination.PAYMENTS)
+                                    },
+                                    onOpenProblemSubscriptions = { targetStatus ->
+                                        subscriptionsViewModel.updateStatusFilter(targetStatus)
+                                        navState.openSubPage(AppDestination.SUBSCRIPTIONS)
+                                    },
+                                    onOpenSuspendedLicenses = {
+                                        licensesViewModel.updateStatusFilter(LicenseStatus.SUSPENDED)
+                                        navState.openSubPage(AppDestination.LICENSES)
+                                    },
                                 )
 
                                 AppDestination.ACTIVATION -> QrScannerScreen(

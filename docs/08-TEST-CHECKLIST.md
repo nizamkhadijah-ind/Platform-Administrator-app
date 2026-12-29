@@ -181,12 +181,13 @@
 - [ ] Suspend/revoke meminta alasan dan autentikasi ulang.
 - [ ] Perubahan status tercatat di audit.
 - [ ] Histori issuance tidak dapat diedit/dihapus.
-- [ ] Beranda menghitung data lokal dengan benar dengan urutan: Header `Beranda`, `"Data tersimpan di perangkat"`, Ringkasan Registrasi (`Produk`, `Usaha Terdaftar`, `Perangkat`), `Status Lisensi`, `Langganan Aplikasi`, `Pembayaran`, `Kredit Mitra`, dan `Riwayat Aktivitas Terbaru` (maks. 5 item aktual + `Lihat Semua`).
+- [ ] Beranda menghitung data lokal dengan benar dengan urutan ringkas: Header `Beranda`, `"Data tersimpan di perangkat"`, Ringkasan Registrasi (`Produk`, `Usaha Terdaftar`, `Perangkat`), `Perlu Perhatian` (aktivasi menunggu diproses, pembayaran menunggu verifikasi, langganan bermasalah, lisensi ditangguhkan — menampilkan `0` bila belum ada dan membuka halaman tujuan beserta filter yang sesuai), `Aktivitas Terbaru` (maks. 3 item aktual + `Lihat Semua`), dan `Akses Cepat` (`Aktivasi`, `Produk`).
+- [ ] Rincian status lengkap (`Status Lisensi`, `Status Langganan`, `Status Pembayaran`, `Status Kredit`) tidak lagi tampil di Beranda dan tersedia di halaman modul masing-masing (`Manajemen Lisensi`, `Kelola Langganan`, `Pembayaran & Alokasi`, `Kredit Mitra`).
 - [ ] Beranda tidak menampilkan `"Offline-first (tanpa backend)"`, `"Langganan SaaS"`, atau status sinkronisasi server fiktif.
 - [ ] Seluruh label status di UI memakai bahasa Indonesia sesuai `docs/04-UI-UX-DESIGN.md` dengan ikon + teks (bukan warna saja) sementara enum internal dan database tetap tidak berubah.
-- [ ] Navigasi memakai Bottom Navigation pada HP (`< 840.dp`) dan Navigation Rail pada tablet (`>= 840.dp`) dengan urutan 5 menu: `Beranda`, `Aktivasi`, `Data Induk`, `Langganan`, `Lainnya`.
-- [ ] Layout HP portrait/landscape dan tablet portrait/landscape tetap terbaca tanpa teks penting terpotong; tablet landscape memakai grid dua kolom untuk kartu status utama.
-- [ ] Seluruh tombol `Buka`, `Lihat Semua`, `Akses Cepat`, muat ulang, keamanan, dan kunci aplikasi tetap berfungsi.
+- [ ] Navigasi memakai Bottom Navigation pada HP (`< 840.dp`) dan Navigation Rail pada tablet (`>= 840.dp`) dengan urutan 5 menu: `Beranda`, `Aktivasi`, `Data Induk`, `Langganan`, `Lainnya` dan tetap terlihat di halaman utama, subkategori, daftar, detail, dan formulir (indikator aktif mengikuti kategori induk).
+- [ ] Layout HP portrait/landscape dan tablet portrait/landscape tetap terbaca tanpa teks penting terpotong; tablet/layar lebar memakai dua kolom berpasangan untuk kartu `Perlu Perhatian`.
+- [ ] Seluruh item `Perlu Perhatian`, `Lihat Semua`, `Akses Cepat` (`Aktivasi`, `Produk`), muat ulang, keamanan, dan kunci aplikasi berfungsi.
 - [ ] State loading awal, refresh berlangsung, empty state, data tersedia, dan error/kegagalan database (`Coba Lagi`) tampil benar.
 - [ ] Halaman Audit dapat mencari teks aman dan memfilter entity/action/outcome/rentang waktu.
 - [ ] Pagination stabil; detail event menampilkan actor, waktu, objek, outcome, reason, dan before/after yang tersedia.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -70,6 +72,8 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfoContainer
 import com.sumberbarokah.adminapp.domain.model.Plan
 import com.sumberbarokah.adminapp.domain.model.Subscription
+import com.sumberbarokah.adminapp.core.ui.ModuleStatusSummaryStrip
+import com.sumberbarokah.adminapp.core.ui.subscriptionStatusSummaryItems
 import com.sumberbarokah.adminapp.domain.model.SubscriptionStatus
 import com.sumberbarokah.adminapp.domain.model.Tenant
 import com.sumberbarokah.adminapp.feature.plans.CommercialFormatters
@@ -482,6 +486,7 @@ private fun SubscriptionListPane(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp)
                         .testTag("subscriptions_empty_state"),
                     verticalArrangement = Arrangement.Center,
@@ -537,6 +542,12 @@ private fun SubscriptionListPane(
                             Text(stringResource(id = R.string.subscription_action_activate))
                         }
                     }
+                    Spacer(modifier = Modifier.padding(top = 16.dp))
+                    ModuleStatusSummaryStrip(
+                        totalCount = uiState.allSubscriptions.size,
+                        items = subscriptionStatusSummaryItems(uiState.allSubscriptions.map { it.status }),
+                        testTag = "subscriptions_status_summary_card",
+                    )
                 }
             }
             else -> {
@@ -547,6 +558,13 @@ private fun SubscriptionListPane(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "subscriptions_status_summary") {
+                        ModuleStatusSummaryStrip(
+                            totalCount = uiState.allSubscriptions.size,
+                            items = subscriptionStatusSummaryItems(uiState.allSubscriptions.map { it.status }),
+                            testTag = "subscriptions_status_summary_card",
+                        )
+                    }
                     items(uiState.filteredSubscriptions, key = { it.id }) { subscription ->
                         SubscriptionListItemCard(
                             subscription = subscription,
