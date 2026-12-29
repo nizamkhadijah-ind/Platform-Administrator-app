@@ -494,3 +494,46 @@ Pemetaan field penting:
 - `eventId` → `audit_events.event_id`.
 
 Field kontrak yang merupakan nilai hasil/perintah sementara (misalnya `responseDigest`, `validatedBackupToken`, `reauthenticationProof`) tidak otomatis menjadi kolom. Simpan hanya snapshot/metadata yang memang didefinisikan schema. Setiap perubahan pemetaan wajib memperbarui schema dan kontrak dalam commit dokumentasi yang sama.
+
+
+## 3.10A. Kontrak Backup dan Recovery T14 — Keputusan Final
+
+### CreateBackup
+Input logis: `destinationUri`, password sementara, `reauthenticationProof`.
+1. Validasi reauth dan destination SAF.
+2. Masuk snapshot barrier: blokir mutasi baru dan tunggu transaksi aktif selesai.
+3. Ambil snapshot SQLite konsisten termasuk transaksi WAL yang committed.
+4. Buat envelope berversi, derive key Argon2id, enkripsi AES-256-GCM dengan seluruh header sebagai AAD.
+5. Ekspor melalui SAF; verifikasi ukuran dan hasil tulis.
+6. Catat `backup_records` dan audit hanya setelah ekspor berhasil.
+7. Bersihkan password, derived key, plaintext snapshot, dan file sementara secepat mungkin; jangan simpan/log secret.
+
+Parameter tetap: Argon2id memory 19 MiB, iterations 2, parallelism 1, output 32 byte; salt 16 byte; AES-256-GCM nonce 12 byte dan tag 16 byte. Header maksimum 4 KiB; file maksimum 512 MiB. Parameter tak dikenal/tidak cocok ditolak.
+
+### ValidateBackup
+Input: `sourceUri`, password sementara.
+Output: `valid`, metadata terverifikasi, status integrity, compatibility, dan token validasi sementara yang terikat pada file yang diperiksa.
+- Validasi ukuran sebelum membaca penuh; parse strict envelope; validasi magic/version/algoritma/parameter/panjang.
+- Verifikasi GCM tag dan AAD sebelum mempercayai metadata.
+- Dekripsi hanya ke lokasi sementara privat.
+- Validasi schema/app compatibility, SQLite `integrity_check`, dan `foreign_key_check`.
+- Token validasi tidak boleh menjadi pengganti pemeriksaan ulang identitas file; ikat ke digest file dan sesi proses.
+- Tidak ada perubahan pada database aktif selama validasi.
+
+### RestoreBackup
+Input: `validatedBackupToken`, `reauthenticationProof`.
+- Pastikan file/digest sama dengan hasil validasi dan token belum kedaluwarsa/dipakai.
+- Masuk maintenance mode, hentikan mutasi, tutup semua handle database.
+- Buat rollback copy database aktif; swap hasil validasi secara atomik; reopen dan verifikasi.
+- Bila swap/reopen/verifikasi gagal, rollback database aktif dan catat kegagalan. Jangan keluar maintenance mode dengan database yang tidak terverifikasi.
+- Audit hasil hanya setelah keadaan database final diketahui.
+- Private key Android Keystore tidak ada di backup dan tidak dianggap pulih.
+
+### Administrator Recovery
+- Pada perangkat baru, buat keypair administrator baru di Android Keystore.
+- Sebelum aktivasi, pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional.
+- Root authorization harus valid, tidak kedaluwarsa, mengikat device identity dan public-key fingerprint perangkat baru, memiliki authorization ID unik, dan menolak replay.
+- Root public key tepercaya harus sudah tersedia. Bila belum, recovery lintas perangkat berstatus `RECOVERY_NOT_AUTHORIZED` dan tidak boleh diaktifkan.
+- Keterbatasan offline wajib dijelaskan: aplikasi tidak dapat mencabut perangkat lama yang sedang terputus. Prosedur operasional pemilik bukan bukti pencabutan kriptografis.
+- Root authorization wire format/certificate belum didefinisikan dalam kontrak ini; implementasi produksi terkait tetap [TERHALANG] sampai format resmi disepakati.
+
