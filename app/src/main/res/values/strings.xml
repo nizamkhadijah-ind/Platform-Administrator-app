@@ -768,4 +768,46 @@
     <string name="dashboard_view_all_audit">Lihat Semua</string>
     <string name="dashboard_recent_audit_empty">Belum ada aktivitas audit tercatat.</string>
     <string name="dashboard_quick_nav_title">Navigasi Cepat</string>
+
+    <!-- T14 Backup, Restore, dan Recovery -->
+    <string name="backup_entry_button">Backup &amp; Recovery</string>
+    <string name="backup_title">Backup &amp; Recovery</string>
+    <string name="cd_backup_back">Kembali dari halaman backup dan recovery</string>
+    <string name="backup_maintenance_banner_title">Maintenance Mode Aktif</string>
+    <string name="backup_maintenance_banner_body">Mutasi database dibekukan sementara sampai proses restore selesai dan database aktif kembali terverifikasi.</string>
+    <string name="backup_section_export_title">Backup Terenkripsi Lokal</string>
+    <string name="backup_section_export_subtitle">Enkripsi AES-256-GCM dengan Argon2id (19 MiB, 2 iterasi, paralelisme 1, output 32 byte). Password backup dan private key Android Keystore tidak pernah dimasukkan ke file backup maupun database.</string>
+    <string name="backup_last_summary_empty">Belum ada riwayat backup lokal tercatat. Gunakan tombol di bawah untuk mengekspor backup terenkripsi melalui SAF.</string>
+    <string name="backup_last_summary_label">Backup Terakhir: %1$s (%2$s)</string>
+    <string name="backup_create_saf_button">Buat Backup Terenkripsi (SAF)</string>
+    <string name="backup_history_title">Riwayat Metadata Backup</string>
+    <string name="backup_history_retry">Muat Ulang</string>
+    <string name="backup_create_dialog_title">Buat &amp; Ekspor Backup</string>
+    <string name="backup_create_dialog_file">Lokasi SAF: %1$s</string>
+    <string name="backup_password_label">Password Backup (min. 8 karakter)</string>
+    <string name="backup_password_confirm_label">Konfirmasi Password Backup</string>
+    <string name="backup_note_label">Catatan Backup (opsional)</string>
+    <string name="backup_pin_reauth_label">PIN Administrator (Reautentikasi)</string>
+    <string name="backup_create_submit">Enkripsi &amp; Ekspor</string>
+    <string name="backup_section_restore_title">Validasi &amp; Restore Database</string>
+    <string name="backup_section_restore_subtitle">File backup divalidasi ukuran, header SBADM-BKP, tag GCM, kompatibilitas versi, SQLite integrity_check, dan foreign_key_check pada lokasi privat sebelum database aktif disentuh.</string>
+    <string name="backup_pick_saf_button">Pilih File Backup (SAF)</string>
+    <string name="backup_selected_file_label">File Dipilih: %1$s</string>
+    <string name="backup_restore_password_label">Password Dekripsi Backup</string>
+    <string name="backup_validate_button">Validasi File Backup</string>
+    <string name="backup_preview_title">Preview Backup Tervalidasi</string>
+    <string name="backup_restore_trigger_button">Restore Database (Maintenance Mode)</string>
+    <string name="backup_restore_cancel_button">Batalkan &amp; Bersihkan Staging</string>
+    <string name="backup_restore_confirm_title">Konfirmasi Restore Database</string>
+    <string name="backup_restore_confirm_body">Aplikasi akan masuk maintenance mode, menutup handle database, menyimpan rollback copy, lalu mengganti database aktif dengan backup %1$s. Private key Android Keystore tidak ikut dipulihkan dari backup.</string>
+    <string name="backup_restore_confirm_submit">Konfirmasi &amp; Restore</string>
+    <string name="backup_section_recovery_title">Administrator Recovery Perangkat Baru</string>
+    <string name="backup_recovery_offline_notice">Batas Sistem Offline: Private key Android Keystore perangkat lama tidak pernah ada di backup. Aplikasi Admin App yang berjalan offline TIDAK dapat mencabut perangkat lama yang terputus secara teknis, dan sistem tidak mengklaim jaminan single-active-admin secara teknis.</string>
+    <string name="backup_recovery_owner_check_1">Saya menyatakan perangkat administrator lama tidak digunakan lagi.</string>
+    <string name="backup_recovery_owner_check_2">Saya telah menonaktifkan perangkat lama secara operasional (hapus instalasi / amankan perangkat).</string>
+    <string name="backup_recovery_prepare_key_button">Buat Keypair Baru di Android Keystore</string>
+    <string name="backup_recovery_envelope_label">Envelope / Kode Otorisasi Root Key</string>
+    <string name="backup_recovery_submit_root_button">Verifikasi Otorisasi Root &amp; Aktifkan</string>
+    <string name="backup_recovery_blocked_title">Recovery Diblokir (Fail-Closed)</string>
+    <string name="backup_recovery_pin_title">Autentikasi Ulang Recovery</string>
 </resources>

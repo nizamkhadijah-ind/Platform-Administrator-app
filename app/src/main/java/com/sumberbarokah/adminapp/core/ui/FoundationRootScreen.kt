@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Dashboard
@@ -78,6 +79,7 @@ fun FoundationRootScreen(
     onOpenDashboard: (() -> Unit)? = null,
     onOpenLicenses: (() -> Unit)? = null,
     onOpenAudit: (() -> Unit)? = null,
+    onOpenBackup: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -475,6 +477,26 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.audit_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenBackup != null) {
+                    OutlinedButton(
+                        onClick = onOpenBackup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_backup_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Backup,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.backup_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

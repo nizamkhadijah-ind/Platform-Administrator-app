@@ -1,8 +1,6 @@
 package com.sumberbarokah.adminapp.core.database
 
 import android.content.Context
-import androidx.room.Room
-import com.sumberbarokah.adminapp.core.database.migration.AppDatabaseMigrations
 import com.sumberbarokah.adminapp.data.local.dao.AdminSecurityStateDao
 import com.sumberbarokah.adminapp.data.local.dao.AuditEventDao
 import com.sumberbarokah.adminapp.data.local.dao.BackupRecordDao
@@ -33,68 +31,97 @@ object DatabaseModule {
 
     @Provides
     @Singleton
-    fun provideAppDatabase(
+    fun provideDatabaseLifecycleManager(
         @ApplicationContext context: Context,
-    ): AppDatabase = Room.databaseBuilder(
-        context,
-        AppDatabase::class.java,
-        AppDatabase.DATABASE_NAME,
-    )
-        .addMigrations(*AppDatabaseMigrations.ALL_MIGRATIONS)
-        .addCallback(AppDatabaseCallback())
-        .build()
+    ): DatabaseLifecycleManager = DatabaseLifecycleManager(context)
 
     @Provides
-    fun provideProductDao(db: AppDatabase): ProductDao = db.productDao()
+    fun provideAppDatabase(
+        manager: DatabaseLifecycleManager,
+    ): AppDatabase = manager.currentDatabase()
 
     @Provides
-    fun provideTenantDao(db: AppDatabase): TenantDao = db.tenantDao()
+    @Singleton
+    fun provideProductDao(manager: DatabaseLifecycleManager): ProductDao =
+        manager.daoProxy { it.productDao() }
 
     @Provides
-    fun provideDeviceDao(db: AppDatabase): DeviceDao = db.deviceDao()
+    @Singleton
+    fun provideTenantDao(manager: DatabaseLifecycleManager): TenantDao =
+        manager.daoProxy { it.tenantDao() }
 
     @Provides
-    fun provideDeviceBindingHistoryDao(db: AppDatabase): DeviceBindingHistoryDao =
-        db.deviceBindingHistoryDao()
+    @Singleton
+    fun provideDeviceDao(manager: DatabaseLifecycleManager): DeviceDao =
+        manager.daoProxy { it.deviceDao() }
 
     @Provides
-    fun providePlanDao(db: AppDatabase): PlanDao = db.planDao()
+    @Singleton
+    fun provideDeviceBindingHistoryDao(manager: DatabaseLifecycleManager): DeviceBindingHistoryDao =
+        manager.daoProxy { it.deviceBindingHistoryDao() }
 
     @Provides
-    fun providePlanEntitlementDao(db: AppDatabase): PlanEntitlementDao = db.planEntitlementDao()
+    @Singleton
+    fun providePlanDao(manager: DatabaseLifecycleManager): PlanDao =
+        manager.daoProxy { it.planDao() }
 
     @Provides
-    fun provideSubscriptionDao(db: AppDatabase): SubscriptionDao = db.subscriptionDao()
+    @Singleton
+    fun providePlanEntitlementDao(manager: DatabaseLifecycleManager): PlanEntitlementDao =
+        manager.daoProxy { it.planEntitlementDao() }
 
     @Provides
-    fun providePaymentDao(db: AppDatabase): PaymentDao = db.paymentDao()
+    @Singleton
+    fun provideSubscriptionDao(manager: DatabaseLifecycleManager): SubscriptionDao =
+        manager.daoProxy { it.subscriptionDao() }
 
     @Provides
-    fun providePaymentAllocationDao(db: AppDatabase): PaymentAllocationDao =
-        db.paymentAllocationDao()
+    @Singleton
+    fun providePaymentDao(manager: DatabaseLifecycleManager): PaymentDao =
+        manager.daoProxy { it.paymentDao() }
 
     @Provides
-    fun provideLicenseRecordDao(db: AppDatabase): LicenseRecordDao = db.licenseRecordDao()
+    @Singleton
+    fun providePaymentAllocationDao(manager: DatabaseLifecycleManager): PaymentAllocationDao =
+        manager.daoProxy { it.paymentAllocationDao() }
 
     @Provides
-    fun provideIssuanceRequestDao(db: AppDatabase): IssuanceRequestDao = db.issuanceRequestDao()
+    @Singleton
+    fun provideLicenseRecordDao(manager: DatabaseLifecycleManager): LicenseRecordDao =
+        manager.daoProxy { it.licenseRecordDao() }
 
     @Provides
-    fun provideSigningKeyDao(db: AppDatabase): SigningKeyDao = db.signingKeyDao()
+    @Singleton
+    fun provideIssuanceRequestDao(manager: DatabaseLifecycleManager): IssuanceRequestDao =
+        manager.daoProxy { it.issuanceRequestDao() }
 
     @Provides
-    fun provideCreditLotDao(db: AppDatabase): CreditLotDao = db.creditLotDao()
+    @Singleton
+    fun provideSigningKeyDao(manager: DatabaseLifecycleManager): SigningKeyDao =
+        manager.daoProxy { it.signingKeyDao() }
 
     @Provides
-    fun provideCreditLedgerDao(db: AppDatabase): CreditLedgerDao = db.creditLedgerDao()
+    @Singleton
+    fun provideCreditLotDao(manager: DatabaseLifecycleManager): CreditLotDao =
+        manager.daoProxy { it.creditLotDao() }
 
     @Provides
-    fun provideAuditEventDao(db: AppDatabase): AuditEventDao = db.auditEventDao()
+    @Singleton
+    fun provideCreditLedgerDao(manager: DatabaseLifecycleManager): CreditLedgerDao =
+        manager.daoProxy { it.creditLedgerDao() }
 
     @Provides
-    fun provideBackupRecordDao(db: AppDatabase): BackupRecordDao = db.backupRecordDao()
+    @Singleton
+    fun provideAuditEventDao(manager: DatabaseLifecycleManager): AuditEventDao =
+        manager.daoProxy { it.auditEventDao() }
 
     @Provides
-    fun provideAdminSecurityStateDao(db: AppDatabase): AdminSecurityStateDao =
-        db.adminSecurityStateDao()
+    @Singleton
+    fun provideBackupRecordDao(manager: DatabaseLifecycleManager): BackupRecordDao =
+        manager.daoProxy { it.backupRecordDao() }
+
+    @Provides
+    @Singleton
+    fun provideAdminSecurityStateDao(manager: DatabaseLifecycleManager): AdminSecurityStateDao =
+        manager.daoProxy { it.adminSecurityStateDao() }
 }

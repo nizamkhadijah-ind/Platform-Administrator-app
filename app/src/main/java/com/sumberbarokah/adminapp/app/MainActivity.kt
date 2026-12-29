@@ -14,6 +14,8 @@ import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
 import com.sumberbarokah.adminapp.feature.audit.AuditScreen
 import com.sumberbarokah.adminapp.feature.audit.AuditViewModel
+import com.sumberbarokah.adminapp.feature.backup.BackupScreen
+import com.sumberbarokah.adminapp.feature.backup.BackupViewModel
 import com.sumberbarokah.adminapp.feature.credits.CreditsScreen
 import com.sumberbarokah.adminapp.feature.credits.CreditsViewModel
 import com.sumberbarokah.adminapp.feature.dashboard.DashboardScreen
@@ -52,6 +54,7 @@ private enum class FoundationDestination {
     DASHBOARD,
     LICENSES,
     AUDIT,
+    BACKUP,
 }
 
 @AndroidEntryPoint
@@ -72,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private val dashboardViewModel: DashboardViewModel by viewModels()
     private val licensesViewModel: LicensesViewModel by viewModels()
     private val auditViewModel: AuditViewModel by viewModels()
+    private val backupViewModel: BackupViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,6 +154,11 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.BACKUP -> BackupScreen(
+                            viewModel = backupViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
                         FoundationDestination.ROOT -> FoundationRootScreen(
                             appInfo = appFoundationInfo,
                             onOpenSecuritySettings = onOpenSecuritySettings,
@@ -165,6 +174,7 @@ class MainActivity : ComponentActivity() {
                             onOpenDashboard = { destination = FoundationDestination.DASHBOARD },
                             onOpenLicenses = { destination = FoundationDestination.LICENSES },
                             onOpenAudit = { destination = FoundationDestination.AUDIT },
+                            onOpenBackup = { destination = FoundationDestination.BACKUP },
                         )
                     }
                 }
