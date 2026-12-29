@@ -1,16 +1,19 @@
 package com.sumberbarokah.adminapp.core.database.migration
 
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * Registry migrasi eksplisit untuk AppDatabase.
- *
- * Saat T01 (version = 1), belum ada versi database rilis sebelumnya sehingga
- * tidak ada migration palsu yang didaftarkan. Ketika skema dinaikkan pada
- * versi berikutnya, tambahkan objek Migration eksplisit (mis. MIGRATION_1_2)
- * ke [ALL_MIGRATIONS]. Destructive migration dilarang sesuai
- * docs/03-DATABASE-SCHEMA.md dan docs/06-AI-CODING-RULES.md.
+ * Explicit, non-destructive schema migrations for the platform administrator database.
  */
 object AppDatabaseMigrations {
-    val ALL_MIGRATIONS: Array<Migration> = emptyArray()
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE devices ADD COLUMN signing_public_key_spki_b64 TEXT",
+            )
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
 }
