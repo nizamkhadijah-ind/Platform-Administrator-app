@@ -582,6 +582,7 @@ class PosCatalogKeyEnvelopeCryptoTest {
             )
             plans.entitlements = listOf(
                 PlanEntitlement("ent-1", "plan-int-1", "pos.sales", "true", issuedAtMs),
+                PlanEntitlement("ent-2", "plan-int-1", "CENTRAL_CATALOG", "true", issuedAtMs),
             )
             subs.record = Subscription(
                 id = "sub-int-1",
