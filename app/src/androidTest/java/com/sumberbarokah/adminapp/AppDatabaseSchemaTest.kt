@@ -132,6 +132,7 @@ class AppDatabaseSchemaTest {
                 "id", "device_id", "product_id", "tenant_id", "device_label",
                 "app_version", "contract_version", "status", "first_seen_at",
                 "authorized_at", "revoked_at", "created_at", "updated_at",
+                "signing_public_key_spki_b64",
             ),
             "device_binding_history" to listOf(
                 "id", "device_id_ref", "related_device_id_ref", "action",
