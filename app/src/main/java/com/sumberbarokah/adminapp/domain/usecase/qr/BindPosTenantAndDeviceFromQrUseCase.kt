@@ -431,7 +431,7 @@ class BindPosTenantAndDeviceFromQrUseCase(
             parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
             parsed.requestEcdhPublicKeySpkiB64.isNullOrBlank() ||
             parsed.pairingCode.isNullOrBlank() ||
-            parsed.requestSignature.isNullOrEmpty()
+            parsed.requestSignature?.isEmpty() != false
         ) {
             return DomainResult.Failure(
                 DomainError(
