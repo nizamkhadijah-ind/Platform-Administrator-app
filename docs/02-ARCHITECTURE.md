@@ -171,6 +171,44 @@ Private key Android Keystore tidak termasuk backup. Perangkat baru membuat Admin
 
 Format backup harus versioned dan menggunakan authenticated encryption (misalnya AES-GCM) dengan kunci turunan password backup, salt, serta parameter KDF yang tersimpan di envelope. Password tidak disimpan. Parameter KDF dan format envelope harus ditetapkan dan diuji sebelum implementasi. Backup tidak boleh bergantung pada Keystore perangkat lama.
 
+
+## 12A. Keputusan Final Backup Envelope dan Recovery (T14)
+
+Keputusan ini mengikat implementasi T14 dan menggantikan bagian backup yang sebelumnya masih berupa contoh/pending.
+
+### Enkripsi dan KDF
+- Cipher: AES-256-GCM.
+- KDF: Argon2id dengan parameter tetap MVP: memory 19 MiB, iterations 2, parallelism 1, output 32 byte.
+- Salt: 16 byte acak kriptografis per backup.
+- Nonce: 12 byte acak kriptografis per enkripsi; jangan pernah menggunakan ulang nonce dengan key yang sama.
+- Authentication tag: 16 byte.
+- Implementasi Argon2id wajib memakai library Android/JVM yang terpelihara dan kompatibel dengan konfigurasi Gradle/minSdk proyek. Versi dependency ditentukan setelah pemeriksaan repository, bukan ditebak.
+- Parameter selain nilai di atas ditolak. Jangan menurunkan parameter otomatis untuk perangkat lambat. Jika performa/perangkat tidak memadai, hentikan dan laporkan blocker untuk keputusan pemilik.
+
+### Envelope berversi
+Envelope binary harus memiliki magic tetap `SBADM-BKP`, format version, header length terbatas, cipher/KDF identifiers, parameter KDF, salt, nonce, backup_id, created_at, schema_version, app_version, ciphertext length, ciphertext, dan tag. Encoding integer/byte order ditetapkan konsisten dalam implementasi dan diuji dengan golden fixtures.
+- Seluruh header bytes persis yang dibaca harus menjadi AES-GCM AAD.
+- Parser menolak magic/version/algorithm tidak dikenal, field duplikat, panjang tidak konsisten, trailing bytes, overflow, dan parameter di luar nilai yang disetujui.
+- Batas MVP: header maksimum 4 KiB dan file backup maksimum 512 MiB. Batas diterapkan sebelum alokasi/dekripsi.
+- Ciphertext mencakup snapshot database yang diperlukan; private key Android Keystore tidak pernah disertakan.
+- `backup_records.integrity_digest` menyimpan SHA-256 dari keseluruhan file terenkripsi yang berhasil diekspor; autentikasi payload tetap bergantung pada GCM tag, bukan digest saja.
+
+### Snapshot dan restore atomik
+- Sebelum snapshot, hentikan penerimaan mutasi baru, tunggu transaksi aktif selesai, lakukan checkpoint WAL yang sesuai, lalu ambil snapshot SQLite konsisten. Jangan menyalin file database utama saat WAL masih berisi transaksi yang belum tergabung.
+- Seluruh proses file/crypto berada di dispatcher I/O; file sementara dibatasi dan dibersihkan pada semua jalur gagal/cancel.
+- Restore: parse/batasi envelope → derive key → verifikasi GCM/AAD → dekripsi ke file sementara → validasi schema/app compatibility → SQLite `integrity_check` dan `foreign_key_check` → baru minta reauth dan masuk maintenance mode untuk penggantian.
+- Tutup semua handle Room/SQLite, simpan salinan rollback database aktif, lakukan penggantian atomik sejauh didukung filesystem, buka kembali database dan verifikasi. Jika tahap penggantian/reopen gagal, pulihkan salinan rollback sebelum keluar maintenance mode.
+- File tidak valid tidak pernah menyentuh database aktif. Jangan menghapus rollback copy sampai database hasil restore berhasil dibuka dan diverifikasi.
+
+### Recovery dan batas offline
+- Restore pada perangkat yang sama tidak memulihkan private key; key lama hanya tetap tersedia jika Keystore perangkat yang sama masih utuh.
+- Perangkat pengganti membuat Administrator Signing Key baru di Android Keystore. Aktivasi key baru mensyaratkan Root authorization yang diverifikasi terhadap Root public key tepercaya yang sudah diprovision.
+- Root authorization harus mengikat identitas perangkat baru, fingerprint public key, authorization ID unik, masa berlaku, dan proteksi replay. Format byte/certificate Root yang belum disepakati tetap pending; jangan mengarang implementasinya.
+- Sebelum perangkat baru diaktifkan, pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional (misalnya mengamankan/menghapus instalasi atau menyimpan perangkat agar tidak dapat dipakai).
+- Karena sistem offline, Admin App tidak dapat menjamin pencabutan teknis pada perangkat lama yang sedang terputus. Perangkat lama yang masih menyimpan key dan database dapat tetap memiliki kemampuan lokal sampai dinonaktifkan secara fisik/operasional atau menerima mekanisme pencabutan tepercaya. UI wajib menjelaskan batasan ini; jangan mengklaim jaminan single-active-admin secara teknis.
+- Jika Root public key/protokol authorization belum tersedia atau verifikasi gagal, recovery lintas perangkat harus fail-closed. Tidak ada bypass lokal.
+
+
 ## 13. Konfigurasi dan Environment
 
 Aplikasi Android tidak memerlukan .env runtime untuk secret. Jangan menanam secret signing/root key di BuildConfig, resource, source code, atau repository.
