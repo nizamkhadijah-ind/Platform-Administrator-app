@@ -827,6 +827,14 @@ private fun QrScanPreviewPane(
                         monospace = true,
                         valueTag = "qr_summary_request_id",
                     )
+                    if (!preview.pairingCode.isNullOrBlank()) {
+                        QrSummaryRow(
+                            label = "Kode pencocokan perangkat",
+                            value = preview.pairingCode,
+                            monospace = true,
+                            valueTag = "qr_summary_pairing_code",
+                        )
+                    }
                     QrSummaryRow(
                         label = stringResource(id = R.string.qr_field_challenge),
                         value = challengeDisplay,
