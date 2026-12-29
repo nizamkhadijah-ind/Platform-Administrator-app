@@ -390,3 +390,16 @@ Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. AP
 - Migrasi Room non-destructive; schema export dan migration test lulus.
 - Wrong-device, altered key, altered AAD, ciphertext/tag tampering, replay, expiry, invalid signature, pairing mismatch, dan retry idempotency diuji.
 - Secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` belum dibuat/dipasang sebelum seluruh acceptance di kedua repo lulus.
+
+## P2-A — Bootstrap Kunci Katalog Administrator
+
+**Prasyarat:** Admin P2 device-binding dan POS CI catalog pipeline telah tersedia.
+**Target file:** Android Keystore catalog provisioning key provider; layar ekspor public key/fingerprint; import envelope via Storage Access Framework; encrypted local key store; unit/instrumentation tests.
+**Acceptance Criteria:**
+- Admin membuat ECDH P-256 provisioning key pair non-exportable dan menampilkan hanya public SPKI + SHA-256 fingerprint.
+- Admin mengimpor provisioning envelope dari file; memvalidasi versi, fingerprint tujuan, product/catalog version, asset hash, GCM tag, dan panjang plaintext tepat 32 byte.
+- AES catalog key disimpan sebagai ciphertext lokal yang dienkripsi dengan AES key terpisah dari Android Keystore; plaintext hanya transient in-memory.
+- Issuer dapat membaca key secara transient untuk membungkusnya ke device POS; buffer dibersihkan best-effort.
+- Tidak ada catalog AES key di Room/DataStore/SharedPreferences/file backup/log/source/APK; backup tidak mengekspor key atau provisioning private key.
+- Import envelope salah perangkat, salah versi, tampered, atau rusak ditolak tanpa mengubah key aktif.
+- Tidak ada catalog AES secret atau secret Actions yang dimasukkan ke repositori Administrator.
