@@ -343,13 +343,13 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 - [ ] Pencarian repository dan hasil build memastikan tidak ada field `catalog_key_b64` plaintext pada jalur Release v2, tidak ada key di log/source/APK, dan tidak ada fallback Debug.
 - [ ] Build POS Release hanya dijalankan setelah interop test kedua repo lulus dan secret produksi dipasang secara aman.
 
-## P2-A — Bootstrap Kunci Katalog Administrator
+## P2-A — Kunci Katalog Tertanam pada APK Administrator
 
-- [ ] Admin menghasilkan provisioning ECDH P-256 key pair non-exportable; public SPKI dan fingerprint dapat diekspor.
-- [ ] Provisioning envelope untuk fingerprint Admin yang benar berhasil diimpor.
-- [ ] Envelope untuk fingerprint Admin lain ditolak.
-- [ ] Altered ciphertext/tag, IV, salt, ephemeral public key, AAD, catalog version, asset hash, atau envelope version ditolak.
-- [ ] Catalog key tersimpan hanya dalam ciphertext lokal dengan kunci proteksi Android Keystore; plaintext tidak ditemukan di database, DataStore, SharedPreferences, file, backup, atau log.
-- [ ] Import gagal tidak mengganti key aktif dan tidak merusak konfigurasi katalog sebelumnya.
-- [ ] Proses penerbitan QR dapat membaca key sementara dan membersihkan buffer; tidak ada key di audit/log.
-- [ ] Tidak ada secret katalog produksi pada repository atau APK Administrator.
+- [ ] Build Release Administrator gagal tertutup jika secret `ADMIN_CATALOG_PRODUCTION_KEY_B64` tidak ada, Base64 malformed, atau hasil decode bukan tepat 32 byte.
+- [ ] Build Release Administrator berhasil dengan secret valid dan aplikasi dapat menerbitkan envelope katalog untuk POS terikat.
+- [ ] Kunci tidak muncul pada Git/source statis, log CI, output build, database, DataStore, SharedPreferences, backup, atau log runtime.
+- [ ] Pemeriksaan APK memastikan kunci memang tersedia untuk fungsi penerbitan; risiko ekstraksi melalui reverse engineering dicatat sebagai risiko yang diterima, bukan dianggap mustahil.
+- [ ] POS Actions secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` menghasilkan fingerprint kunci yang sama dengan metadata build Administrator.
+- [ ] Kunci tidak pernah dikirim sebagai plaintext pada QR; envelope hanya dapat dibuka perangkat POS yang memiliki ECDH request private key terkait.
+- [ ] Key length/fingerprint/version/hash mismatch, GCM tampering, wrong-device, replay, dan expiry ditolak fail-closed.
+- [ ] Tidak ada lagi UI atau alur impor file provisioning envelope pada Administrator.
