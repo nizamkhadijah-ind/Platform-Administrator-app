@@ -56,4 +56,6 @@ data class DeviceEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "signing_public_key_spki_b64")
+    val signingPublicKeySpkiB64: String? = null,
 )
