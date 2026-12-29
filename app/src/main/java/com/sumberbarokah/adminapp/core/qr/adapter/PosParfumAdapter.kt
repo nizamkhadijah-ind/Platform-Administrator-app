@@ -109,8 +109,6 @@ class PosParfumAdapter(
                 "catalog_version" to requireNotNull(request.catalogVersion),
                 "catalog_asset_sha256" to requireNotNull(request.catalogAssetSha256),
                 "pairing_code" to requireNotNull(request.pairingCode),
-                "request_signature_b64url" to java.util.Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString(requireNotNull(request.requestSignature)),
             )
         }
         val canonicalReqBytes = LengthPrefixedUtf8Codec.encodeOrderedFields(requestFields)
