@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
+import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseDecodeOutcome
 import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
@@ -122,17 +123,16 @@ class PosQrScannerUiRobolectricTest {
     private val challengeB64 = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(ByteArray(32) { idx -> (idx + 7).toByte() })
 
-    private fun validPosWire(): String = PosLegacyQrParser.encodeToWire(
+    private fun validPosWire(): String = PosV2QrTestFactory.create(
         requestId = requestId,
         challengeId = challengeB64,
-        issuedAtEpochMs = issuedAtMs.toString(),
-        expiresAtEpochMs = expiresAtMs.toString(),
-        productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+        issuedAtEpochMs = issuedAtMs,
+        expiresAtEpochMs = expiresAtMs,
         tenantId = posTenantId,
         deviceId = posDeviceId,
         deviceFingerprint = deviceFingerprint,
         requestType = "LICENSE_REFRESH",
-        currentSequence = "2",
+        currentSequence = 2L,
     )
 
     private fun grantCameraPermission() {
@@ -270,7 +270,7 @@ class PosQrScannerUiRobolectricTest {
         },
     ) {
         private val clock = QrClock { nowMs }
-        private val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
+        private val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock), PosV2QrParser(clock))
         private val pinPolicy = PinSecurityPolicy()
         private val kp: KeyPair = KeyPairGenerator.getInstance("EC").apply {
             initialize(ECGenParameterSpec("secp256r1"))
