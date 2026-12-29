@@ -12,6 +12,11 @@ enum class QrProtocol(
         schemaVersion = "v1",
         wirePrefix = "POSQR-REQ|v1|",
     ),
+    POS_V2(
+        prefixToken = "POSQR-REQ",
+        schemaVersion = "v2",
+        wirePrefix = "POSQR-REQ|v2|",
+    ),
     LAUNDRY_V1(
         prefixToken = "SBQR-REQ",
         schemaVersion = "v1",
@@ -48,6 +53,7 @@ data class QrSafeSummary(
     val currentSequence: Long?,
     val issuedAtEpochMs: Long?,
     val expiresAtEpochMs: Long?,
+    val pairingCode: String? = null,
 )
 
 data class ParsedQrRequest(
@@ -64,6 +70,11 @@ data class ParsedQrRequest(
     val deviceFingerprint: String,
     val requestType: String,
     val currentSequence: Long,
+    val deviceSigningPublicKeySpkiB64: String? = null,
+    val deviceSigningKeyFingerprintSha256: String? = null,
+    val requestEcdhPublicKeySpkiB64: String? = null,
+    val pairingCode: String? = null,
+    val requestSignature: ByteArray? = null,
 ) {
     fun toSafeSummary(): QrSafeSummary = QrSafeSummary(
         protocol = protocol,
@@ -77,12 +88,14 @@ data class ParsedQrRequest(
         currentSequence = currentSequence,
         issuedAtEpochMs = issuedAtEpochMs,
         expiresAtEpochMs = expiresAtEpochMs,
+        pairingCode = pairingCode,
     )
 
     override fun toString(): String =
         "ParsedQrRequest(protocol=$protocol, schemaVersion=$schemaVersion, product=$canonicalProductId, " +
             "requestId=$requestId, tenantId=$tenantId, deviceId=$deviceId, requestType=$requestType, " +
-            "currentSequence=$currentSequence, challengeId=[REDACTED], deviceFingerprint=[REDACTED])"
+            "currentSequence=$currentSequence, pairingCode=$pairingCode, challengeId=[REDACTED], " +
+            "deviceFingerprint=[REDACTED], requestSignature=[REDACTED])"
 }
 
 sealed interface QrParseOutcome {
