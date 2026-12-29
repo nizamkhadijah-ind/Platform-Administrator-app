@@ -396,6 +396,7 @@ Ketentuan:
 - Root private key tetap offline.
 - Jika signing gagal atau trusted public key POS belum ter-provision (`PosTrustedKeyProvisioningGate`), error `SIGNING_UNAVAILABLE` (fail-closed).
 - Untuk kompatibilitas dengan implementasi POS yang telah diaudit: `signPosCanonicalResponse` menandatangani `canonicalResponseBytes` (length-prefixed UTF-8) memakai Android Keystore ECDSA P-256 / `SHA256withECDSA` format DER, kompatibel dengan `EcdsaQrSignatureVerifier` (`X.509 SPKI`) di POS. `SigningService.sign(...)` umum tetap fail-closed untuk produk/kontrak lain yang belum disetujui.
+- Untuk Laundry, implementasikan method khusus `signLaundryCanonicalClaims` yang menandatangani byte RFC 8785 JCS claims schema v2 memakai Android Keystore ECDSA P-256 / `SHA256withECDSA` DER. Signature wire Laundry memakai Base64 standar ber-padding sesuai `QR_RESPONSE_CONTRACT_LAUNDRY.md`; jangan mengubah `signPosCanonicalResponse` atau mengaktifkan generic `sign()` sebagai fallback.
 - Key lifecycle, Root authorization, distribusi trusted SPKI key lintas aplikasi, dan rotation protocol tetap harus diselesaikan sebelum produksi. Algoritme/canonicalization untuk produk selain POS tidak boleh diasumsikan sama sebelum kontraknya disepakati.
 - Jangan membuat fallback unsigned response.
 
