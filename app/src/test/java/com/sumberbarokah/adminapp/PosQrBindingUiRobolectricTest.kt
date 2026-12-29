@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
+import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.core.security.PendingPosTrustedKeyProvisioningGate
@@ -122,17 +123,16 @@ class PosQrBindingUiRobolectricTest {
     private val challengeB64 = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(ByteArray(32) { idx -> (idx + 7).toByte() })
 
-    private fun posWire(): String = PosLegacyQrParser.encodeToWire(
+    private fun posWire(): String = PosV2QrTestFactory.create(
         requestId = requestId,
         challengeId = challengeB64,
-        issuedAtEpochMs = issuedAtMs.toString(),
-        expiresAtEpochMs = expiresAtMs.toString(),
-        productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+        issuedAtEpochMs = issuedAtMs,
+        expiresAtEpochMs = expiresAtMs,
         tenantId = posTenantId,
         deviceId = posDeviceId,
         deviceFingerprint = fingerprint,
         requestType = "REGISTER_TENANT",
-        currentSequence = "0",
+        currentSequence = 0L,
     )
 
     private fun laundryWire(): String = LaundryQrParser.encodeToWire(
@@ -258,7 +258,7 @@ class PosQrBindingUiRobolectricTest {
         },
     ) {
         private val clock = QrClock { nowMs }
-        private val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
+        private val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock), PosV2QrParser(clock))
         private val pinPolicy = PinSecurityPolicy()
         private val kp: KeyPair = KeyPairGenerator.getInstance("EC").apply {
             initialize(ECGenParameterSpec("secp256r1"))
