@@ -37,6 +37,11 @@ import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
 import com.sumberbarokah.adminapp.domain.model.IssuanceRequest
 import com.sumberbarokah.adminapp.domain.model.KeyCreationResult
 import com.sumberbarokah.adminapp.domain.model.LicenseRecord
+import com.sumberbarokah.adminapp.domain.model.Payment
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocation
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocationTargetType
+import com.sumberbarokah.adminapp.domain.model.PaymentMethod
+import com.sumberbarokah.adminapp.domain.model.PaymentStatus
 import com.sumberbarokah.adminapp.domain.model.Plan
 import com.sumberbarokah.adminapp.domain.model.PlanEntitlement
 import com.sumberbarokah.adminapp.domain.model.PlanStatus
@@ -62,6 +67,7 @@ import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
 import com.sumberbarokah.adminapp.domain.repository.AuditRepository
 import com.sumberbarokah.adminapp.domain.repository.DeviceRepository
 import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
+import com.sumberbarokah.adminapp.domain.repository.PaymentRepository
 import com.sumberbarokah.adminapp.domain.repository.PlanRepository
 import com.sumberbarokah.adminapp.domain.repository.ProductRepository
 import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
@@ -284,6 +290,7 @@ class PosQrScannerUiRobolectricTest {
         private val deviceRepo: DeviceRepository
         private val subRepo: SubscriptionRepository
         private val planRepo: PlanRepository
+        private val paymentRepo: PaymentRepository
         private val issuer: IssuePosQrResponseUseCase
         private val verifier: VerifyReauthenticationUseCase
         private val manager: AdministratorAuthManager
@@ -471,6 +478,44 @@ class PosQrScannerUiRobolectricTest {
                 override fun observeAll() = flowOf(listOf(subscription))
                 override suspend fun count() = DomainResult.Success(1)
             }
+            val verifiedPayment = Payment(
+                id = "pay-ui",
+                paymentId = "PAY-UI-1",
+                productId = PlatformProductIds.POS_PARFUM,
+                tenantId = posTenantId,
+                amount = 150_000L,
+                method = PaymentMethod.BANK_TRANSFER,
+                referenceNumber = "TRF-UI-1",
+                proofUri = "content://proof/ui-1",
+                paidAt = issuedAtMs,
+                status = PaymentStatus.VERIFIED,
+                verifiedAt = issuedAtMs,
+                verificationNote = "Terverifikasi",
+                createdAt = issuedAtMs,
+                updatedAt = issuedAtMs,
+            )
+            val paymentAllocation = PaymentAllocation(
+                id = "alloc-ui",
+                paymentIdRef = verifiedPayment.id,
+                targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                targetId = subscription.id,
+                allocatedAmount = 150_000L,
+                createdAt = issuedAtMs,
+            )
+            paymentRepo = object : PaymentRepository {
+                override suspend fun recordPayment(payment: Payment) = DomainResult.Success(Unit)
+                override suspend fun getById(id: String) = DomainResult.Success(verifiedPayment.takeIf { it.id == id })
+                override suspend fun getByPaymentId(paymentId: String) = DomainResult.Success(verifiedPayment.takeIf { it.paymentId == paymentId })
+                override fun observeAllPayments() = flowOf(listOf(verifiedPayment))
+                override suspend fun countPayments() = DomainResult.Success(1)
+                override suspend fun createAllocation(allocation: PaymentAllocation) = DomainResult.Success(Unit)
+                override suspend fun getAllocationById(id: String) = DomainResult.Success(paymentAllocation.takeIf { it.id == id })
+                override fun observeAllocationsByPayment(paymentIdRef: String) = flowOf(listOf(paymentAllocation).filter { it.paymentIdRef == paymentIdRef })
+                override suspend fun getAllocationsByPayment(paymentIdRef: String) = DomainResult.Success(listOf(paymentAllocation).filter { it.paymentIdRef == paymentIdRef })
+                override suspend fun getAllocationsByTarget(targetType: PaymentAllocationTargetType, targetId: String) =
+                    DomainResult.Success(listOf(paymentAllocation).filter { it.targetType == targetType && it.targetId == targetId })
+                override suspend fun countAllocations() = DomainResult.Success(1)
+            }
 
             val issueUseCase = IssuePosQrResponseUseCase(
                 multiProductQrParser = parser,
@@ -487,6 +532,7 @@ class PosQrScannerUiRobolectricTest {
                 auditService = auditService,
                 transactionRunner = txRunner,
                 qrClock = clock,
+                paymentRepository = paymentRepo,
             )
             val unlockUseCase = UnlockAdministratorUseCase(
                 securityStateRepository = secRepo,

@@ -16,6 +16,11 @@ import com.sumberbarokah.adminapp.core.security.AndroidKeystoreSigningService
 import com.sumberbarokah.adminapp.core.security.PendingContractRootAuthorizationVerifier
 import com.sumberbarokah.adminapp.core.security.PendingPosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
+import com.sumberbarokah.adminapp.data.local.entity.PaymentAllocationEntity
+import com.sumberbarokah.adminapp.data.local.entity.PaymentAllocationTargetType
+import com.sumberbarokah.adminapp.data.local.entity.PaymentEntity
+import com.sumberbarokah.adminapp.data.local.entity.PaymentMethod
+import com.sumberbarokah.adminapp.data.local.entity.PaymentStatus
 import com.sumberbarokah.adminapp.data.local.entity.PlanEntity
 import com.sumberbarokah.adminapp.data.local.entity.PlanEntitlementEntity
 import com.sumberbarokah.adminapp.data.local.entity.ProductEntity
@@ -25,6 +30,7 @@ import com.sumberbarokah.adminapp.data.repository.AdminSecurityStateRepositoryIm
 import com.sumberbarokah.adminapp.data.repository.AuditRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.DeviceRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.LicenseRepositoryImpl
+import com.sumberbarokah.adminapp.data.repository.PaymentRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.PlanRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.ProductRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.RoomTransactionRunner
@@ -115,6 +121,7 @@ class PosQrBindingTransactionTest {
         val deviceRepo = DeviceRepositoryImpl(database.productDao(), database.tenantDao(), database.deviceDao(), database.deviceBindingHistoryDao())
         val subRepo = SubscriptionRepositoryImpl(database.productDao(), database.tenantDao(), database.planDao(), database.subscriptionDao())
         val planRepo = PlanRepositoryImpl(database.productDao(), database.planDao(), database.planEntitlementDao())
+        val paymentRepo = PaymentRepositoryImpl(database.productDao(), database.tenantDao(), database.paymentDao(), database.paymentAllocationDao())
         val licenseRepo = LicenseRepositoryImpl(
             database.productDao(),
             database.tenantDao(),
@@ -179,6 +186,7 @@ class PosQrBindingTransactionTest {
             transactionRunner = txRunner,
             qrClock = clock,
             reauthClockEpochMs = { unlocked.verifiedAtEpochMs + 100L },
+            paymentRepository = paymentRepo,
         )
         val trustedIssueUseCase = IssuePosQrResponseUseCase(
             multiProductQrParser = parser,
@@ -198,6 +206,7 @@ class PosQrBindingTransactionTest {
             transactionRunner = txRunner,
             qrClock = clock,
             reauthClockEpochMs = { unlocked.verifiedAtEpochMs + 100L },
+            paymentRepository = paymentRepo,
         )
 
         val wire1 = PosLegacyQrParser.encodeToWire(
@@ -237,6 +246,35 @@ class PosQrBindingTransactionTest {
         database.planEntitlementDao().insert(PlanEntitlementEntity("pe-it", "plan-it", "pos.sales", "true", issuedAtMs))
         database.subscriptionDao().insert(
             SubscriptionEntity("sub-it", "SUB-IT", PlatformProductIds.POS_PARFUM, tenant1, "plan-it", SubscriptionStatus.ACTIVE.toEntity(), issuedAtMs, issuedAtMs + 86_400_000L * 30L, issuedAtMs + 86_400_000L * 37L, false, SubscriptionSource.MANUAL_PAYMENT.toEntity(), issuedAtMs, issuedAtMs),
+        )
+        database.paymentDao().insert(
+            PaymentEntity(
+                id = "pay-it",
+                paymentId = "PAY-IT",
+                productId = PlatformProductIds.POS_PARFUM,
+                tenantId = tenant1,
+                amount = 200_000L,
+                currency = "IDR",
+                method = PaymentMethod.BANK_TRANSFER,
+                referenceNumber = "TRF-IT",
+                proofUri = "content://proof/it",
+                paidAt = issuedAtMs,
+                status = PaymentStatus.VERIFIED,
+                verifiedAt = issuedAtMs,
+                verificationNote = "Terverifikasi",
+                createdAt = issuedAtMs,
+                updatedAt = issuedAtMs,
+            ),
+        )
+        database.paymentAllocationDao().insert(
+            PaymentAllocationEntity(
+                id = "alloc-it",
+                paymentIdRef = "pay-it",
+                targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                targetId = "sub-it",
+                allocatedAmount = 200_000L,
+                createdAt = issuedAtMs,
+            ),
         )
         val authorized = (authorizeUseCase(bind1.device.id, "Aktivasi kasir POS", unlocked.reauthenticationProof) as DomainResult.Success).value
         assertEquals(DeviceStatus.ACTIVE, authorized.status)

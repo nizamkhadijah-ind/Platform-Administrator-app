@@ -5,11 +5,14 @@ import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
+import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.QrParseOutcome
 import com.sumberbarokah.adminapp.core.qr.adapter.AdapterIssuanceContext
+import com.sumberbarokah.adminapp.core.qr.adapter.AdapterReconstructedWireResponse
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapterRegistry
+import java.nio.charset.StandardCharsets
 import com.sumberbarokah.adminapp.core.security.SigningService
 import com.sumberbarokah.adminapp.domain.model.AdministratorDeviceStatus
 import com.sumberbarokah.adminapp.domain.model.AuditActorType
@@ -57,7 +60,6 @@ data class LicenseIssuanceCommand(
     val reauthProof: ReauthenticationProof?,
     val catalogMetadata: PosCatalogMetadata? = null,
     val verifiedPaymentId: String? = null,
-    val requirePaymentProofForManualSubscription: Boolean = false,
 )
 
 data class LicenseIssuanceReadiness(
@@ -141,7 +143,6 @@ class LicenseCore(
     suspend fun assessReadiness(
         rawQrString: String,
         verifiedPaymentId: String? = null,
-        requirePaymentProofForManualSubscription: Boolean = false,
     ): DomainResult<LicenseIssuanceReadiness> {
         val (parsed, adapter) = when (val resolved = parseAndResolveAdapter(rawQrString)) {
             is DomainResult.Success -> resolved.value
@@ -153,74 +154,51 @@ class LicenseCore(
             return failure(DomainErrorCode.REQUEST_EXPIRED, "QR Request telah kedaluwarsa.")
         }
 
+        val existingCheck = when (
+            val res = resolveExistingIssuanceOrCheckChallenge(adapter = adapter, parsed = parsed)
+        ) {
+            is DomainResult.Success -> res.value
+            is DomainResult.Failure -> return res
+        }
+        if (existingCheck != null) {
+            val tenantDisplay = when (
+                val tRes = tenantRepository.getByProductAndTenantId(adapter.productId, parsed.tenantId)
+            ) {
+                is DomainResult.Success -> tRes.value?.displayName ?: existingCheck.licenseRecord.tenantId
+                is DomainResult.Failure -> existingCheck.licenseRecord.tenantId
+            }
+            val posPayload = existingCheck.reconstructed.posPayload
+                ?: return failure(
+                    DomainErrorCode.ADAPTER_UNAVAILABLE,
+                    "Payload response tersimpan untuk adapter ${adapter.productId} tidak tersedia.",
+                )
+            val subStatus = SubscriptionStatus.entries.firstOrNull {
+                it.name == posPayload.subscriptionStatus
+            } ?: SubscriptionStatus.ACTIVE
+            return DomainResult.Success(
+                LicenseIssuanceReadiness(
+                    isIdempotentRetry = true,
+                    productId = adapter.productId,
+                    tenantDisplayName = tenantDisplay,
+                    deviceId = existingCheck.device.deviceId,
+                    planCode = posPayload.planCode,
+                    subscriptionStatus = subStatus,
+                    nextSequence = existingCheck.licenseRecord.licenseSequence,
+                    signingKeyId = existingCheck.licenseRecord.keyId,
+                ),
+            )
+        }
+
         val context = when (
             val ctx = loadVerifiedContext(
                 parsed = parsed,
                 adapter = adapter,
                 nowEpochMs = now,
                 verifiedPaymentId = verifiedPaymentId,
-                requirePaymentProofForManualSubscription = requirePaymentProofForManualSubscription,
             )
         ) {
             is DomainResult.Success -> ctx.value
             is DomainResult.Failure -> return ctx
-        }
-
-        val requestDigest = adapter.computeRequestDigest(parsed)
-        val challengeDigest = adapter.computeChallengeDigest(parsed.challengeId)
-
-        val existingReq = when (val existing = licenseRepository.getIssuanceRequest(adapter.productId, parsed.requestId)) {
-            is DomainResult.Success -> existing.value
-            is DomainResult.Failure -> return existing
-        }
-        if (existingReq != null) {
-            if (existingReq.requestDigest != requestDigest ||
-                existingReq.challengeDigest != challengeDigest ||
-                existingReq.tenantId != parsed.tenantId ||
-                existingReq.deviceId != parsed.deviceId
-            ) {
-                return failure(
-                    DomainErrorCode.REPLAY_DETECTED,
-                    "request_id ${parsed.requestId} sudah pernah tercatat dengan payload berbeda (replay terdeteksi).",
-                )
-            }
-            if (existingReq.status == IssuanceRequestStatus.ISSUED && existingReq.licenseRecordId != null) {
-                val existingLicense = when (val lic = licenseRepository.getLicenseById(existingReq.licenseRecordId)) {
-                    is DomainResult.Success -> lic.value
-                    is DomainResult.Failure -> return lic
-                }
-                if (existingLicense != null) {
-                    return DomainResult.Success(
-                        LicenseIssuanceReadiness(
-                            isIdempotentRetry = true,
-                            productId = adapter.productId,
-                            tenantDisplayName = context.tenant.displayName,
-                            deviceId = context.device.deviceId,
-                            planCode = context.plan.planId,
-                            subscriptionStatus = context.subscription.status,
-                            nextSequence = existingLicense.licenseSequence,
-                            signingKeyId = existingLicense.keyId,
-                        ),
-                    )
-                }
-            }
-            return failure(
-                DomainErrorCode.REPLAY_DETECTED,
-                "request_id ${parsed.requestId} sudah pernah diproses sebelumnya.",
-            )
-        }
-
-        val existingChallenge = when (
-            val chal = licenseRepository.getIssuanceRequestByChallengeDigest(adapter.productId, challengeDigest)
-        ) {
-            is DomainResult.Success -> chal.value
-            is DomainResult.Failure -> return chal
-        }
-        if (existingChallenge != null && existingChallenge.requestId != parsed.requestId) {
-            return failure(
-                DomainErrorCode.REPLAY_DETECTED,
-                "Challenge QR sudah pernah digunakan pada request_id lain (replay terdeteksi).",
-            )
         }
 
         val maxSeq = when (
@@ -279,13 +257,22 @@ class LicenseCore(
                 )
             }
 
+            val existingMatch = when (
+                val res = resolveExistingIssuanceOrCheckChallenge(adapter = adapter, parsed = parsed)
+            ) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            if (existingMatch != null) {
+                return@runInTransaction buildIdempotentResult(adapter = adapter, match = existingMatch)
+            }
+
             val context = when (
                 val ctx = loadVerifiedContext(
                     parsed = parsed,
                     adapter = adapter,
                     nowEpochMs = now,
                     verifiedPaymentId = command.verifiedPaymentId,
-                    requirePaymentProofForManualSubscription = command.requirePaymentProofForManualSubscription,
                 )
             ) {
                 is DomainResult.Success -> ctx.value
@@ -294,51 +281,6 @@ class LicenseCore(
 
             val requestDigest = adapter.computeRequestDigest(parsed)
             val challengeDigest = adapter.computeChallengeDigest(parsed.challengeId)
-
-            val existingReq = when (
-                val existing = licenseRepository.getIssuanceRequest(adapter.productId, parsed.requestId)
-            ) {
-                is DomainResult.Success -> existing.value
-                is DomainResult.Failure -> return@runInTransaction existing
-            }
-
-            if (existingReq != null) {
-                if (existingReq.requestDigest != requestDigest ||
-                    existingReq.challengeDigest != challengeDigest ||
-                    existingReq.tenantId != parsed.tenantId ||
-                    existingReq.deviceId != parsed.deviceId
-                ) {
-                    return@runInTransaction failure(
-                        DomainErrorCode.REPLAY_DETECTED,
-                        "Replay atau konflik request_id terdeteksi untuk ${parsed.requestId}.",
-                    )
-                }
-                if (existingReq.status != IssuanceRequestStatus.ISSUED || existingReq.licenseRecordId == null) {
-                    return@runInTransaction failure(
-                        DomainErrorCode.REPLAY_DETECTED,
-                        "request_id ${parsed.requestId} sudah tercatat dengan status ${existingReq.status.name}.",
-                    )
-                }
-                return@runInTransaction rebuildIdempotentResult(
-                    adapter = adapter,
-                    parsed = parsed,
-                    existingReq = existingReq,
-                    context = context,
-                )
-            }
-
-            val existingChallenge = when (
-                val chal = licenseRepository.getIssuanceRequestByChallengeDigest(adapter.productId, challengeDigest)
-            ) {
-                is DomainResult.Success -> chal.value
-                is DomainResult.Failure -> return@runInTransaction chal
-            }
-            if (existingChallenge != null && existingChallenge.requestId != parsed.requestId) {
-                return@runInTransaction failure(
-                    DomainErrorCode.REPLAY_DETECTED,
-                    "Challenge QR sudah pernah digunakan pada request_id lain (replay terdeteksi).",
-                )
-            }
 
             val maxRecordedSeq = when (
                 val seq = licenseRepository.getMaxSequenceForBinding(
@@ -519,31 +461,159 @@ class LicenseCore(
         }
     }
 
-    private suspend fun rebuildIdempotentResult(
+    private suspend fun resolveExistingIssuanceOrCheckChallenge(
         adapter: ProductAdapter,
         parsed: ParsedQrRequest,
-        existingReq: IssuanceRequest,
-        context: VerifiedIssuanceContext,
-    ): DomainResult<LicenseIssuanceResult> {
-        val existingLicenseId = existingReq.licenseRecordId
-            ?: return failure(DomainErrorCode.CONFLICT, "Catatan lisensi untuk request idempotent tidak ditemukan.")
-        val existingLicense = when (val res = licenseRepository.getLicenseById(existingLicenseId)) {
-            is DomainResult.Success -> res.value
-            is DomainResult.Failure -> return res
-        } ?: return failure(DomainErrorCode.NOT_FOUND, "Record lisensi idempotent tidak ditemukan.")
+    ): DomainResult<ExistingIssuanceMatch?> {
+        val requestDigest = adapter.computeRequestDigest(parsed)
+        val challengeDigest = adapter.computeChallengeDigest(parsed.challengeId)
 
-        val reconstructed = when (
-            val rec = adapter.reconstructWireResponseFromStoredLicense(
-                request = parsed,
-                licenseRecord = existingLicense,
-                deviceId = context.device.deviceId,
-            )
+        val existingReq = when (
+            val existing = licenseRepository.getIssuanceRequest(adapter.productId, parsed.requestId)
         ) {
-            is DomainResult.Success -> rec.value
-            is DomainResult.Failure -> return rec
+            is DomainResult.Success -> existing.value
+            is DomainResult.Failure -> return existing
         }
 
-        val posPayload = reconstructed.posPayload
+        if (existingReq != null) {
+            if (existingReq.productId != adapter.productId ||
+                existingReq.requestId != parsed.requestId ||
+                existingReq.requestDigest != requestDigest ||
+                existingReq.challengeDigest != challengeDigest ||
+                existingReq.tenantId != parsed.tenantId ||
+                existingReq.deviceId != parsed.deviceId
+            ) {
+                return failure(
+                    DomainErrorCode.REPLAY_DETECTED,
+                    "Replay atau konflik request_id terdeteksi untuk ${parsed.requestId}.",
+                )
+            }
+            if (existingReq.status != IssuanceRequestStatus.ISSUED || existingReq.licenseRecordId == null) {
+                return failure(
+                    DomainErrorCode.REPLAY_DETECTED,
+                    "request_id ${parsed.requestId} sudah tercatat dengan status ${existingReq.status.name}.",
+                )
+            }
+
+            val existingLicense = when (val res = licenseRepository.getLicenseById(existingReq.licenseRecordId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return res
+            } ?: return failure(DomainErrorCode.NOT_FOUND, "Record lisensi idempotent tidak ditemukan.")
+
+            if (existingLicense.productId != adapter.productId ||
+                existingLicense.tenantId != parsed.tenantId ||
+                existingLicense.tenantId != existingReq.tenantId
+            ) {
+                return failure(
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Binding produk atau tenant pada record lisensi tidak cocok dengan request retry.",
+                    field = "tenantId",
+                )
+            }
+
+            val device = when (val dRes = deviceRepository.getById(existingLicense.deviceIdRef)) {
+                is DomainResult.Success -> dRes.value
+                is DomainResult.Failure -> return dRes
+            } ?: return failure(
+                DomainErrorCode.BINDING_MISMATCH,
+                "Perangkat pada record lisensi idempotent tidak ditemukan.",
+                field = "deviceId",
+            )
+
+            if (device.productId != adapter.productId ||
+                device.tenantId != parsed.tenantId ||
+                device.deviceId != parsed.deviceId ||
+                device.deviceId != existingReq.deviceId
+            ) {
+                return failure(
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Binding device_id pada record lisensi tidak cocok dengan request retry.",
+                    field = "deviceId",
+                )
+            }
+
+            if (existingLicense.status != LicenseStatus.ISSUED && existingLicense.status != LicenseStatus.ACTIVE) {
+                return failure(
+                    DomainErrorCode.CONFLICT,
+                    "Lisensi berstatus ${existingLicense.status.name} tidak dapat dikembalikan sebagai lisensi aktif pada retry.",
+                    field = "status",
+                )
+            }
+
+            val product = when (val pRes = productRepository.getByProductId(adapter.productId)) {
+                is DomainResult.Success -> pRes.value
+                is DomainResult.Failure -> return pRes
+            } ?: return failure(
+                DomainErrorCode.NOT_FOUND,
+                "Produk ${adapter.productId} belum terdaftar.",
+                field = "productId",
+            )
+            val productUsable = ProductValidator.validateUsableForQrIssuance(product)
+            if (productUsable is DomainResult.Failure) return productUsable
+
+            val signingKey = when (val kRes = signingKeyRepository.getByKeyId(existingLicense.keyId)) {
+                is DomainResult.Success -> kRes.value
+                is DomainResult.Failure -> return kRes
+            } ?: return failure(
+                DomainErrorCode.SIGNING_UNAVAILABLE,
+                "Metadata signing key ${existingLicense.keyId} tidak ditemukan.",
+                field = "keyId",
+            )
+            val trustedGate = adapter.verifyTrustedKeyProvisioning(signingKey)
+            if (trustedGate is DomainResult.Failure) return trustedGate
+
+            val reconstructed = when (
+                val rec = adapter.reconstructWireResponseFromStoredLicense(
+                    request = parsed,
+                    licenseRecord = existingLicense,
+                    deviceId = device.deviceId,
+                )
+            ) {
+                is DomainResult.Success -> rec.value
+                is DomainResult.Failure -> return rec
+            }
+
+            val reconstructedWireDigest = PosQrSignatureVerifier.sha256Hex(
+                reconstructed.wireResponse.toByteArray(StandardCharsets.UTF_8),
+            )
+            if (existingReq.responseDigest != null && existingReq.responseDigest != reconstructedWireDigest) {
+                return failure(
+                    DomainErrorCode.CONFLICT,
+                    "Digest response tersimpan tidak cocok dengan payload lisensi untuk retry idempotent.",
+                )
+            }
+
+            return DomainResult.Success(
+                ExistingIssuanceMatch(
+                    issuanceRequest = existingReq,
+                    licenseRecord = existingLicense,
+                    device = device,
+                    reconstructed = reconstructed,
+                ),
+            )
+        }
+
+        val existingChallenge = when (
+            val chal = licenseRepository.getIssuanceRequestByChallengeDigest(adapter.productId, challengeDigest)
+        ) {
+            is DomainResult.Success -> chal.value
+            is DomainResult.Failure -> return chal
+        }
+        if (existingChallenge != null && existingChallenge.requestId != parsed.requestId) {
+            return failure(
+                DomainErrorCode.REPLAY_DETECTED,
+                "Challenge QR sudah pernah digunakan pada request_id lain (replay terdeteksi).",
+            )
+        }
+
+        return DomainResult.Success(null)
+    }
+
+    private fun buildIdempotentResult(
+        adapter: ProductAdapter,
+        match: ExistingIssuanceMatch,
+    ): DomainResult<LicenseIssuanceResult> {
+        val posPayload = match.reconstructed.posPayload
             ?: return failure(
                 DomainErrorCode.ADAPTER_UNAVAILABLE,
                 "Payload response tersimpan untuk adapter ${adapter.productId} tidak tersedia.",
@@ -553,11 +623,11 @@ class LicenseCore(
             LicenseIssuanceResult(
                 productId = adapter.productId,
                 payload = posPayload,
-                canonicalPayloadBytes = reconstructed.canonicalPayloadBytes,
-                wireResponse = reconstructed.wireResponse,
-                signatureBase64Url = reconstructed.signatureBase64Url,
-                licenseRecord = existingLicense,
-                issuanceRequest = existingReq,
+                canonicalPayloadBytes = match.reconstructed.canonicalPayloadBytes,
+                wireResponse = match.reconstructed.wireResponse,
+                signatureBase64Url = match.reconstructed.signatureBase64Url,
+                licenseRecord = match.licenseRecord,
+                issuanceRequest = match.issuanceRequest,
                 auditEvent = null,
                 isIdempotentRetry = true,
             ),
@@ -586,7 +656,6 @@ class LicenseCore(
         adapter: ProductAdapter,
         nowEpochMs: Long,
         verifiedPaymentId: String?,
-        requirePaymentProofForManualSubscription: Boolean,
     ): DomainResult<VerifiedIssuanceContext> {
         val product = when (val res = productRepository.getByProductId(adapter.productId)) {
             is DomainResult.Success -> res.value
@@ -798,7 +867,6 @@ class LicenseCore(
                 product = product,
                 tenant = tenant,
                 explicitPaymentId = verifiedPaymentId,
-                requireProofForManual = requirePaymentProofForManualSubscription,
             )
         ) {
             is DomainResult.Success -> paymentCheck.value
@@ -827,7 +895,6 @@ class LicenseCore(
         product: Product,
         tenant: Tenant,
         explicitPaymentId: String?,
-        requireProofForManual: Boolean,
     ): DomainResult<String?> {
         val trimmedExplicit = explicitPaymentId?.trim()?.takeIf { it.isNotEmpty() }
         val repo = paymentRepository
@@ -866,60 +933,103 @@ class LicenseCore(
                     field = "verifiedPaymentId",
                 )
             }
-            return DomainResult.Success(payment.paymentId)
-        }
-
-        if (repo != null && subscription.source == SubscriptionSource.MANUAL_PAYMENT) {
-            val allocations = when (
-                val res = repo.getAllocationsByTarget(PaymentAllocationTargetType.SUBSCRIPTION, subscription.id)
-            ) {
-                is DomainResult.Success -> res.value
-                is DomainResult.Failure -> return res
+            val paymentAllocations = when (val allocRes = repo.getAllocationsByPayment(payment.id)) {
+                is DomainResult.Success -> allocRes.value
+                is DomainResult.Failure -> return allocRes
             }
-            if (allocations.isNotEmpty()) {
-                var lastVerifiedPaymentId: String? = null
-                for (alloc in allocations) {
-                    val payment = when (val pRes = repo.getById(alloc.paymentIdRef)) {
-                        is DomainResult.Success -> pRes.value
-                        is DomainResult.Failure -> return pRes
-                    } ?: return failure(
-                        DomainErrorCode.PAYMENT_NOT_VERIFIED,
-                        "Pembayaran yang dialokasikan ke subscription tidak ditemukan.",
-                        field = "paymentIdRef",
-                    )
-                    if (payment.productId != product.productId || payment.tenantId != tenant.tenantId) {
-                        return failure(
-                            DomainErrorCode.BINDING_MISMATCH,
-                            "Pembayaran alokasi '${payment.paymentId}' tidak cocok dengan produk/tenant.",
-                            field = "paymentIdRef",
-                        )
-                    }
-                    if (payment.status != PaymentStatus.VERIFIED) {
-                        return failure(
-                            DomainErrorCode.PAYMENT_NOT_VERIFIED,
-                            "Pembayaran '${payment.paymentId}' berstatus ${payment.status.name}; wajib VERIFIED.",
-                            field = "status",
-                        )
-                    }
-                    lastVerifiedPaymentId = payment.paymentId
+            if (paymentAllocations.isNotEmpty()) {
+                val matchesTarget = paymentAllocations.any { alloc ->
+                    alloc.targetType == PaymentAllocationTargetType.SUBSCRIPTION &&
+                        alloc.targetId == subscription.id &&
+                        alloc.allocatedAmount > 0L
                 }
-                return DomainResult.Success(lastVerifiedPaymentId)
-            } else if (requireProofForManual) {
+                if (!matchesTarget) {
+                    return failure(
+                        DomainErrorCode.BINDING_MISMATCH,
+                        "Pembayaran '${payment.paymentId}' dialokasikan ke target lain, bukan subscription ${subscription.subscriptionId}.",
+                        field = "verifiedPaymentId",
+                    )
+                }
+            }
+            val subAllocations = when (
+                val subAllocRes = repo.getAllocationsByTarget(PaymentAllocationTargetType.SUBSCRIPTION, subscription.id)
+            ) {
+                is DomainResult.Success -> subAllocRes.value
+                is DomainResult.Failure -> return subAllocRes
+            }
+            if (subAllocations.isNotEmpty() && subAllocations.none { it.paymentIdRef == payment.id }) {
                 return failure(
-                    DomainErrorCode.PAYMENT_NOT_VERIFIED,
-                    "Subscription berbayar manual belum memiliki bukti pembayaran berstatus VERIFIED.",
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Pembayaran '${payment.paymentId}' tidak cocok dengan alokasi pada subscription ${subscription.subscriptionId}.",
                     field = "verifiedPaymentId",
                 )
             }
-        } else if (requireProofForManual && subscription.source == SubscriptionSource.MANUAL_PAYMENT) {
+            return DomainResult.Success(payment.paymentId)
+        }
+
+        if (subscription.source != SubscriptionSource.MANUAL_PAYMENT) {
+            return DomainResult.Success(null)
+        }
+
+        if (repo == null) {
             return failure(
                 DomainErrorCode.PAYMENT_NOT_VERIFIED,
-                "Pembayaran VERIFIED diperlukan untuk penerbitan subscription berbayar.",
+                "Repository pembayaran tidak tersedia untuk memverifikasi subscription berbayar manual.",
                 field = "verifiedPaymentId",
             )
         }
 
-        return DomainResult.Success(null)
+        val allocations = when (
+            val res = repo.getAllocationsByTarget(PaymentAllocationTargetType.SUBSCRIPTION, subscription.id)
+        ) {
+            is DomainResult.Success -> res.value
+            is DomainResult.Failure -> return res
+        }
+        if (allocations.isEmpty()) {
+            return failure(
+                DomainErrorCode.PAYMENT_NOT_VERIFIED,
+                "Subscription berbayar manual belum memiliki alokasi pembayaran berstatus VERIFIED.",
+                field = "verifiedPaymentId",
+            )
+        }
+
+        var lastVerifiedPaymentId: String? = null
+        for (alloc in allocations) {
+            if (alloc.targetType != PaymentAllocationTargetType.SUBSCRIPTION ||
+                alloc.targetId != subscription.id ||
+                alloc.allocatedAmount <= 0L
+            ) {
+                return failure(
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Alokasi pembayaran tidak cocok dengan target subscription ${subscription.subscriptionId}.",
+                    field = "targetId",
+                )
+            }
+            val payment = when (val pRes = repo.getById(alloc.paymentIdRef)) {
+                is DomainResult.Success -> pRes.value
+                is DomainResult.Failure -> return pRes
+            } ?: return failure(
+                DomainErrorCode.PAYMENT_NOT_VERIFIED,
+                "Pembayaran yang dialokasikan ke subscription tidak ditemukan.",
+                field = "paymentIdRef",
+            )
+            if (payment.productId != product.productId || payment.tenantId != tenant.tenantId) {
+                return failure(
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Pembayaran alokasi '${payment.paymentId}' tidak cocok dengan produk/tenant.",
+                    field = "paymentIdRef",
+                )
+            }
+            if (payment.status != PaymentStatus.VERIFIED) {
+                return failure(
+                    DomainErrorCode.PAYMENT_NOT_VERIFIED,
+                    "Pembayaran '${payment.paymentId}' berstatus ${payment.status.name}; wajib VERIFIED.",
+                    field = "status",
+                )
+            }
+            lastVerifiedPaymentId = payment.paymentId
+        }
+        return DomainResult.Success(lastVerifiedPaymentId)
     }
 
     private fun resolveMaxDevices(plan: Plan, entitlements: List<PlanEntitlement>): Int? {
@@ -931,6 +1041,13 @@ class LicenseCore(
             ?.toIntOrNull()
         return entitlementVal?.takeIf { it > 0 }
     }
+
+    private data class ExistingIssuanceMatch(
+        val issuanceRequest: IssuanceRequest,
+        val licenseRecord: LicenseRecord,
+        val device: Device,
+        val reconstructed: AdapterReconstructedWireResponse,
+    )
 
     private data class VerifiedIssuanceContext(
         val product: Product,

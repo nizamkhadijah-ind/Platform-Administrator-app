@@ -318,8 +318,20 @@ class LicenseCoreUnitTest {
 
     @Test
     fun paymentVerification_enforcesVerifiedStatus_andAllocationChecks() = runBlocking {
+        // 1. MANUAL_PAYMENT dengan paymentRepository == null -> PAYMENT_NOT_VERIFIED (assessReadiness & issueFromQr)
+        val noRepoEnv = CoreTestEnv(includePaymentRepo = false)
+        noRepoEnv.seedFixture(seedVerifiedPayment = false)
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            noRepoEnv.core.assessReadiness(posWire()).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            noRepoEnv.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof())).errorOrNull()?.code,
+        )
+
         val env = CoreTestEnv()
-        env.seedFixture()
+        env.seedFixture(seedVerifiedPayment = false)
 
         val verifiedPayment = Payment(
             id = "pay-int-ok",
@@ -348,11 +360,33 @@ class LicenseCoreUnitTest {
             paymentId = "PAY-2026-003",
             status = PaymentStatus.REJECTED,
         )
+        val voidedPayment = verifiedPayment.copy(
+            id = "pay-int-voided",
+            paymentId = "PAY-2026-004",
+            status = PaymentStatus.VOIDED,
+        )
+        val wrongTenantPayment = verifiedPayment.copy(
+            id = "pay-int-other-tenant",
+            paymentId = "PAY-2026-005",
+            tenantId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+        )
         env.paymentRepo.payments[verifiedPayment.id] = verifiedPayment
         env.paymentRepo.payments[pendingPayment.id] = pendingPayment
         env.paymentRepo.payments[rejectedPayment.id] = rejectedPayment
+        env.paymentRepo.payments[voidedPayment.id] = voidedPayment
+        env.paymentRepo.payments[wrongTenantPayment.id] = wrongTenantPayment
 
-        // Explicit PENDING_VERIFICATION or REJECTED -> PAYMENT_NOT_VERIFIED
+        // 2. MANUAL_PAYMENT tanpa alokasi & tanpa verifiedPaymentId -> PAYMENT_NOT_VERIFIED
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            env.core.assessReadiness(posWire()).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof())).errorOrNull()?.code,
+        )
+
+        // 3. Explicit PENDING_VERIFICATION / REJECTED / VOIDED -> PAYMENT_NOT_VERIFIED
         assertEquals(
             DomainErrorCode.PAYMENT_NOT_VERIFIED,
             env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof(), verifiedPaymentId = pendingPayment.paymentId)).errorOrNull()?.code,
@@ -361,16 +395,33 @@ class LicenseCoreUnitTest {
             DomainErrorCode.PAYMENT_NOT_VERIFIED,
             env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof(), verifiedPaymentId = rejectedPayment.paymentId)).errorOrNull()?.code,
         )
-
-        // Require proof when no allocation exists -> PAYMENT_NOT_VERIFIED
         assertEquals(
             DomainErrorCode.PAYMENT_NOT_VERIFIED,
-            env.core.issueFromQr(
-                LicenseIssuanceCommand(posWire(), proof(), requirePaymentProofForManualSubscription = true),
-            ).errorOrNull()?.code,
+            env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof(), verifiedPaymentId = voidedPayment.paymentId)).errorOrNull()?.code,
         )
 
-        // Subscription allocated to non-VERIFIED payment -> blocked even without requireProof flag
+        // 4. Pembayaran milik tenant lain -> BINDING_MISMATCH
+        assertEquals(
+            DomainErrorCode.BINDING_MISMATCH,
+            env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof(), verifiedPaymentId = wrongTenantPayment.paymentId)).errorOrNull()?.code,
+        )
+
+        // 5. Pembayaran VERIFIED tetapi dialokasikan ke subscription lain -> BINDING_MISMATCH
+        env.paymentRepo.allocations += PaymentAllocation(
+            id = "alloc-other-sub",
+            paymentIdRef = verifiedPayment.id,
+            targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+            targetId = "sub-other",
+            allocatedAmount = 500_000L,
+            createdAt = issuedAtMs,
+        )
+        assertEquals(
+            DomainErrorCode.BINDING_MISMATCH,
+            env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof(), verifiedPaymentId = verifiedPayment.paymentId)).errorOrNull()?.code,
+        )
+
+        // 6. Subscription dialokasikan ke pembayaran non-VERIFIED -> PAYMENT_NOT_VERIFIED
+        env.paymentRepo.allocations.clear()
         env.paymentRepo.allocations += PaymentAllocation(
             id = "alloc-1",
             paymentIdRef = pendingPayment.id,
@@ -381,10 +432,14 @@ class LicenseCoreUnitTest {
         )
         assertEquals(
             DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            env.core.assessReadiness(posWire()).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
             env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof())).errorOrNull()?.code,
         )
 
-        // Replace allocation with VERIFIED payment -> succeeds & records verifiedPaymentId in audit
+        // 7. Ganti alokasi dengan pembayaran VERIFIED -> sukses pada assessReadiness & issueFromQr tanpa verifiedPaymentId eksplisit
         env.paymentRepo.allocations.clear()
         env.paymentRepo.allocations += PaymentAllocation(
             id = "alloc-2",
@@ -394,13 +449,96 @@ class LicenseCoreUnitTest {
             allocatedAmount = 500_000L,
             createdAt = issuedAtMs,
         )
-        val okRes = env.core.issueFromQr(
-            LicenseIssuanceCommand(posWire(), proof(), requirePaymentProofForManualSubscription = true),
-        )
+        val readiness = env.core.assessReadiness(posWire())
+        assertTrue(readiness is DomainResult.Success)
+        val okRes = env.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof()))
         assertTrue(okRes is DomainResult.Success)
         val issued = (okRes as DomainResult.Success).value
         assertNotNull(issued.auditEvent)
         assertTrue(issued.auditEvent!!.metadataJson.contains(verifiedPayment.paymentId))
+
+        // 8. Subscription DEMO / TRIAL diperbolehkan tanpa pembayaran walaupun paymentRepository == null
+        val demoEnv = CoreTestEnv(includePaymentRepo = false)
+        demoEnv.seedFixture(
+            subStatus = SubscriptionStatus.TRIAL,
+            subSource = SubscriptionSource.DEMO,
+            seedVerifiedPayment = false,
+        )
+        val demoRes = demoEnv.core.issueFromQr(LicenseIssuanceCommand(posWire(), proof()))
+        assertTrue(demoRes is DomainResult.Success)
+        assertEquals("TRIAL", (demoRes as DomainResult.Success).value.payload.subscriptionStatus)
+    }
+
+    @Test
+    fun idempotentRetry_runsBeforeEligibility_preservesSignature_andRejectsSuspendedRevokedSupersededOrMismatch() = runBlocking {
+        val env = CoreTestEnv()
+        env.seedFixture()
+
+        val firstRes = env.core.issueFromQr(
+            LicenseIssuanceCommand(
+                rawQrString = posWire(requestId = reqId1, challengeId = chal1, seq = 1L),
+                reauthProof = proof(),
+            ),
+        )
+        assertTrue(firstRes is DomainResult.Success)
+        val first = (firstRes as DomainResult.Success).value
+        val auditCountAfterFirst = env.auditRepo.events.size
+
+        // Mutasi state eligibility sehingga issuance BARU seharusnya gagal:
+        // subscription expired, device melebihi max_devices, dan alokasi pembayaran dihapus.
+        env.subRepo.subs["sub-1"] = env.subRepo.subs.getValue("sub-1").copy(
+            status = SubscriptionStatus.EXPIRED,
+            validUntil = nowMs - 10_000L,
+            graceUntil = nowMs - 5_000L,
+        )
+        env.deviceRepo.activeCount = 99
+        env.paymentRepo.allocations.clear()
+
+        // Retry reqId1 HARUS tetap terdeteksi sebelum loadVerifiedContext & mengembalikan wire/signature identik.
+        val readinessRetry = env.core.assessReadiness(posWire(requestId = reqId1, challengeId = chal1, seq = 1L))
+        assertTrue(readinessRetry is DomainResult.Success)
+        assertTrue((readinessRetry as DomainResult.Success).value.isIdempotentRetry)
+        assertEquals(first.licenseRecord.licenseSequence, readinessRetry.value.nextSequence)
+
+        val retryRes = env.core.issueFromQr(
+            LicenseIssuanceCommand(
+                rawQrString = posWire(requestId = reqId1, challengeId = chal1, seq = 1L),
+                reauthProof = proof(),
+            ),
+        )
+        assertTrue(retryRes is DomainResult.Success)
+        val retry = (retryRes as DomainResult.Success).value
+        assertTrue(retry.isIdempotentRetry)
+        assertEquals(first.wireResponse, retry.wireResponse)
+        assertEquals(first.signatureBase64Url, retry.signatureBase64Url)
+        assertEquals(first.licenseRecord.licenseSequence, retry.licenseRecord.licenseSequence)
+        assertNull(retry.auditEvent)
+        assertEquals(1, env.licenseRepo.licenses.size)
+        assertEquals(1, env.licenseRepo.requests.size)
+        assertEquals(auditCountAfterFirst, env.auditRepo.events.size)
+
+        // Konflik request_id sama dengan digest / device_id / tenant_id berbeda -> REPLAY_DETECTED.
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(posWire(requestId = reqId1, challengeId = chal1, seq = 9L)).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(posWire(requestId = reqId1, challengeId = chal1, deviceId = "pos-dev-other", seq = 1L), proof())).errorOrNull()?.code,
+        )
+
+        // Lisensi SUSPENDED, REVOKED, maupun SUPERSEDED tidak boleh dikembalikan sebagai lisensi aktif pada retry.
+        for (blockedStatus in listOf(LicenseStatus.SUSPENDED, LicenseStatus.REVOKED, LicenseStatus.SUPERSEDED)) {
+            env.licenseRepo.updateLicenseStatus(first.licenseRecord.id, blockedStatus)
+            assertEquals(
+                DomainErrorCode.CONFLICT,
+                env.core.assessReadiness(posWire(requestId = reqId1, challengeId = chal1, seq = 1L)).errorOrNull()?.code,
+            )
+            assertEquals(
+                DomainErrorCode.CONFLICT,
+                env.core.issueFromQr(LicenseIssuanceCommand(posWire(requestId = reqId1, challengeId = chal1, seq = 1L), proof())).errorOrNull()?.code,
+            )
+        }
     }
 
     @Test
@@ -561,6 +699,7 @@ class LicenseCoreUnitTest {
         private val trustedGate: PosTrustedKeyProvisioningGate = object : PosTrustedKeyProvisioningGate {
             override fun verifyTrustedForPos(signingKey: SigningKey): DomainResult<Unit> = DomainResult.Success(Unit)
         },
+        includePaymentRepo: Boolean = true,
     ) {
         var clockOffsetMs: Long = 0L
         private val clock = QrClock { nowMs + clockOffsetMs }
@@ -599,7 +738,7 @@ class LicenseCoreUnitTest {
             auditService = auditService,
             transactionRunner = txRunner,
             qrClock = clock,
-            paymentRepository = paymentRepo,
+            paymentRepository = if (includePaymentRepo) paymentRepo else null,
             reauthClockEpochMs = { nowMs + clockOffsetMs },
         )
 
@@ -610,10 +749,12 @@ class LicenseCoreUnitTest {
             maxDevices: Int? = 3,
             activeDevicesCount: Int = 1,
             subStatus: SubscriptionStatus = SubscriptionStatus.ACTIVE,
+            subSource: SubscriptionSource = SubscriptionSource.MANUAL_PAYMENT,
             subValidUntil: Long = issuedAtMs + 31_536_000_000L,
             subGraceUntil: Long? = issuedAtMs + 32_140_800_000L,
             signingKeyStatus: SigningKeyStatus = SigningKeyStatus.ACTIVE,
             extraEntitlements: List<PlanEntitlement> = emptyList(),
+            seedVerifiedPayment: Boolean = (subSource == SubscriptionSource.MANUAL_PAYMENT),
         ) {
             val kp = KeyPairGenerator.getInstance("EC").apply {
                 initialize(ECGenParameterSpec("secp256r1"))
@@ -730,10 +871,36 @@ class LicenseCoreUnitTest {
                 validUntil = subValidUntil,
                 graceUntil = subGraceUntil,
                 autoRenew = false,
-                source = SubscriptionSource.MANUAL_PAYMENT,
+                source = subSource,
                 createdAt = issuedAtMs,
                 updatedAt = issuedAtMs,
             )
+            if (seedVerifiedPayment) {
+                paymentRepo.payments["pay-fixture"] = Payment(
+                    id = "pay-fixture",
+                    paymentId = "PAY-FIXTURE-1",
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = posTenantId,
+                    amount = 500_000L,
+                    method = PaymentMethod.BANK_TRANSFER,
+                    referenceNumber = "TRF-FIXTURE-1",
+                    proofUri = "content://proof/fixture-1",
+                    paidAt = issuedAtMs,
+                    status = PaymentStatus.VERIFIED,
+                    verifiedAt = issuedAtMs,
+                    verificationNote = "Terverifikasi",
+                    createdAt = issuedAtMs,
+                    updatedAt = issuedAtMs,
+                )
+                paymentRepo.allocations += PaymentAllocation(
+                    id = "alloc-fixture",
+                    paymentIdRef = "pay-fixture",
+                    targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                    targetId = "sub-1",
+                    allocatedAmount = 500_000L,
+                    createdAt = issuedAtMs,
+                )
+            }
         }
     }
 
@@ -879,6 +1046,8 @@ class LicenseCoreUnitTest {
         override suspend fun createAllocation(allocation: PaymentAllocation) = DomainResult.Success(Unit)
         override suspend fun getAllocationById(id: String) = DomainResult.Success(allocations.firstOrNull { it.id == id })
         override fun observeAllocationsByPayment(paymentIdRef: String) = flowOf(allocations.filter { it.paymentIdRef == paymentIdRef })
+        override suspend fun getAllocationsByPayment(paymentIdRef: String) =
+            DomainResult.Success(allocations.filter { it.paymentIdRef == paymentIdRef })
         override suspend fun getAllocationsByTarget(targetType: PaymentAllocationTargetType, targetId: String) =
             DomainResult.Success(allocations.filter { it.targetType == targetType && it.targetId == targetId })
         override suspend fun countAllocations() = DomainResult.Success(allocations.size)

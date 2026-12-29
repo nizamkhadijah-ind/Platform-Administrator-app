@@ -14,6 +14,11 @@ import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.security.AndroidKeystoreSigningService
 import com.sumberbarokah.adminapp.core.security.PendingContractRootAuthorizationVerifier
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
+import com.sumberbarokah.adminapp.data.local.entity.PaymentAllocationEntity
+import com.sumberbarokah.adminapp.data.local.entity.PaymentAllocationTargetType
+import com.sumberbarokah.adminapp.data.local.entity.PaymentEntity
+import com.sumberbarokah.adminapp.data.local.entity.PaymentMethod
+import com.sumberbarokah.adminapp.data.local.entity.PaymentStatus
 import com.sumberbarokah.adminapp.data.local.entity.PlanEntity
 import com.sumberbarokah.adminapp.data.local.entity.PlanEntitlementEntity
 import com.sumberbarokah.adminapp.data.local.entity.ProductEntity
@@ -24,6 +29,7 @@ import com.sumberbarokah.adminapp.data.repository.AdminSecurityStateRepositoryIm
 import com.sumberbarokah.adminapp.data.repository.AuditRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.DeviceRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.LicenseRepositoryImpl
+import com.sumberbarokah.adminapp.data.repository.PaymentRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.PlanRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.ProductRepositoryImpl
 import com.sumberbarokah.adminapp.data.repository.RoomTransactionRunner
@@ -106,6 +112,7 @@ class PosQrResponseTransactionTest {
         val deviceRepo = DeviceRepositoryImpl(database.productDao(), database.tenantDao(), database.deviceDao(), database.deviceBindingHistoryDao())
         val subRepo = SubscriptionRepositoryImpl(database.productDao(), database.tenantDao(), database.planDao(), database.subscriptionDao())
         val planRepo = PlanRepositoryImpl(database.productDao(), database.planDao(), database.planEntitlementDao())
+        val paymentRepo = PaymentRepositoryImpl(database.productDao(), database.tenantDao(), database.paymentDao(), database.paymentAllocationDao())
         val licenseRepo = LicenseRepositoryImpl(
             database.productDao(),
             database.tenantDao(),
@@ -225,6 +232,35 @@ class PosQrResponseTransactionTest {
                 updatedAt = issuedAtMs,
             ),
         )
+        database.paymentDao().insert(
+            PaymentEntity(
+                id = "pay-pos-it",
+                paymentId = "PAY-IT-1",
+                productId = PlatformProductIds.POS_PARFUM,
+                tenantId = posTenantId,
+                amount = 200_000L,
+                currency = "IDR",
+                method = PaymentMethod.BANK_TRANSFER,
+                referenceNumber = "TRF-IT-1",
+                proofUri = "content://proof/it-1",
+                paidAt = issuedAtMs,
+                status = PaymentStatus.VERIFIED,
+                verifiedAt = issuedAtMs,
+                verificationNote = "Terverifikasi",
+                createdAt = issuedAtMs,
+                updatedAt = issuedAtMs,
+            ),
+        )
+        database.paymentAllocationDao().insert(
+            PaymentAllocationEntity(
+                id = "alloc-pos-it",
+                paymentIdRef = "pay-pos-it",
+                targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                targetId = "sub-pos-it",
+                allocatedAmount = 200_000L,
+                createdAt = issuedAtMs,
+            ),
+        )
 
         val clock = QrClock { nowMs }
         val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
@@ -246,6 +282,7 @@ class PosQrResponseTransactionTest {
             transactionRunner = txRunner,
             qrClock = clock,
             reauthClockEpochMs = { unlocked.verifiedAtEpochMs + 100L },
+            paymentRepository = paymentRepo,
         )
 
         val rawRequest = PosLegacyQrParser.encodeToWire(

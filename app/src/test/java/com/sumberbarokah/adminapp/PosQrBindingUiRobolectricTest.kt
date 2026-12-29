@@ -34,6 +34,11 @@ import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
 import com.sumberbarokah.adminapp.domain.model.IssuanceRequest
 import com.sumberbarokah.adminapp.domain.model.KeyCreationResult
 import com.sumberbarokah.adminapp.domain.model.LicenseRecord
+import com.sumberbarokah.adminapp.domain.model.Payment
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocation
+import com.sumberbarokah.adminapp.domain.model.PaymentAllocationTargetType
+import com.sumberbarokah.adminapp.domain.model.PaymentMethod
+import com.sumberbarokah.adminapp.domain.model.PaymentStatus
 import com.sumberbarokah.adminapp.domain.model.Plan
 import com.sumberbarokah.adminapp.domain.model.PlanEntitlement
 import com.sumberbarokah.adminapp.domain.model.PlanStatus
@@ -58,6 +63,7 @@ import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
 import com.sumberbarokah.adminapp.domain.repository.AuditRepository
 import com.sumberbarokah.adminapp.domain.repository.DeviceRepository
 import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
+import com.sumberbarokah.adminapp.domain.repository.PaymentRepository
 import com.sumberbarokah.adminapp.domain.repository.PlanRepository
 import com.sumberbarokah.adminapp.domain.repository.ProductRepository
 import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
@@ -261,6 +267,7 @@ class PosQrBindingUiRobolectricTest {
         private val subRepo = FakeSubscriptionRepo()
         private val planRepo = FakePlanRepo()
         private val licenseRepo = FakeLicenseRepo()
+        private val paymentRepo = FakePaymentRepo()
         private val productRepo: ProductRepository
         private val auditRepo = FakeAuditRepo()
         private val txRunner = object : TransactionRunner {
@@ -380,6 +387,7 @@ class PosQrBindingUiRobolectricTest {
                 transactionRunner = txRunner,
                 qrClock = clock,
                 reauthClockEpochMs = { nowMs },
+                paymentRepository = paymentRepo,
             )
             val unlock = UnlockAdministratorUseCase(secRepo, auditService, txRunner, pinPolicy, clockEpochMs = { nowMs })
             verifier = VerifyReauthenticationUseCase(unlock, pinPolicy)
@@ -418,6 +426,30 @@ class PosQrBindingUiRobolectricTest {
                 source = SubscriptionSource.MANUAL_PAYMENT,
                 createdAt = issuedAtMs,
                 updatedAt = issuedAtMs,
+            )
+            paymentRepo.payments["pay-ui"] = Payment(
+                id = "pay-ui",
+                paymentId = "PAY-UI-1",
+                productId = PlatformProductIds.POS_PARFUM,
+                tenantId = posTenantId,
+                amount = 150_000L,
+                method = PaymentMethod.BANK_TRANSFER,
+                referenceNumber = "TRF-UI-1",
+                proofUri = "content://proof/ui-1",
+                paidAt = issuedAtMs,
+                status = PaymentStatus.VERIFIED,
+                verifiedAt = issuedAtMs,
+                verificationNote = "Terverifikasi",
+                createdAt = issuedAtMs,
+                updatedAt = issuedAtMs,
+            )
+            paymentRepo.allocations += PaymentAllocation(
+                id = "alloc-ui",
+                paymentIdRef = "pay-ui",
+                targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                targetId = "sub-ui",
+                allocatedAmount = 150_000L,
+                createdAt = issuedAtMs,
             )
         }
 
@@ -547,5 +579,25 @@ class PosQrBindingUiRobolectricTest {
         override suspend fun query(filter: AuditQueryFilter) = DomainResult.Success(AuditQueryPage(events.toList(), events.size, filter.page, filter.pageSize))
         override fun observeAll() = flowOf(events.toList())
         override suspend fun count() = DomainResult.Success(events.size)
+    }
+
+    private class FakePaymentRepo : PaymentRepository {
+        val payments = linkedMapOf<String, Payment>()
+        val allocations = mutableListOf<PaymentAllocation>()
+        override suspend fun recordPayment(payment: Payment) = DomainResult.Success(Unit)
+        override suspend fun getById(id: String) = DomainResult.Success(payments[id])
+        override suspend fun getByPaymentId(paymentId: String) =
+            DomainResult.Success(payments.values.firstOrNull { it.paymentId == paymentId })
+        override fun observeAllPayments() = flowOf(payments.values.toList())
+        override suspend fun countPayments() = DomainResult.Success(payments.size)
+        override suspend fun createAllocation(allocation: PaymentAllocation) = DomainResult.Success(Unit)
+        override suspend fun getAllocationById(id: String) = DomainResult.Success(allocations.firstOrNull { it.id == id })
+        override fun observeAllocationsByPayment(paymentIdRef: String) =
+            flowOf(allocations.filter { it.paymentIdRef == paymentIdRef })
+        override suspend fun getAllocationsByPayment(paymentIdRef: String) =
+            DomainResult.Success(allocations.filter { it.paymentIdRef == paymentIdRef })
+        override suspend fun getAllocationsByTarget(targetType: PaymentAllocationTargetType, targetId: String) =
+            DomainResult.Success(allocations.filter { it.targetType == targetType && it.targetId == targetId })
+        override suspend fun countAllocations() = DomainResult.Success(allocations.size)
     }
 }

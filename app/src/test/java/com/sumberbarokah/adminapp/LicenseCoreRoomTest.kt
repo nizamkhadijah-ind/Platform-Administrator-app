@@ -184,7 +184,6 @@ class LicenseCoreRoomTest {
                 rawQrString = posWire(reqId1, chal1, 2L),
                 reauthProof = proof(),
                 catalogMetadata = PosCatalogMetadata(catalogVersion = "2026.03"),
-                requirePaymentProofForManualSubscription = true,
             ),
         )
         assertTrue(firstRes is DomainResult.Success)
@@ -280,7 +279,151 @@ class LicenseCoreRoomTest {
         assertEquals(0, database.auditEventDao().count())
     }
 
-    private fun buildCore(auditRepository: AuditRepository): LicenseCore {
+    @Test
+    fun roomManualPaymentVerification_blocksUnallocatedOrPending_andAllowsVerifiedOrDemo() = runTest {
+        val pos = database.productDao().getByProductId(PlatformProductIds.POS_PARFUM)!!
+        database.productDao().update(pos.copy(integrationStatus = IntegrationStatus.ENABLED, currentContractVersion = "v1"))
+
+        // 1. paymentRepository == null pada MANUAL_PAYMENT -> PAYMENT_NOT_VERIFIED
+        val coreNoPayRepo = buildCore(auditRepo, includePaymentRepo = false)
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            coreNoPayRepo.assessReadiness(posWire(reqId1, chal1, 0L)).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            coreNoPayRepo.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code,
+        )
+
+        // 2. Hapus alokasi pada Room -> MANUAL_PAYMENT tanpa alokasi gagal PAYMENT_NOT_VERIFIED
+        val core = buildCore(auditRepo)
+        database.openHelper.writableDatabase.execSQL("DELETE FROM payment_allocations WHERE id = ?", arrayOf("alloc-room-1"))
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            core.assessReadiness(posWire(reqId1, chal1, 0L)).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code,
+        )
+        assertEquals(0, database.licenseRecordDao().count())
+
+        // 3. Alokasi ke payment PENDING_VERIFICATION -> tetap PAYMENT_NOT_VERIFIED
+        database.paymentDao().insert(
+            PaymentEntity(
+                id = "pay-room-pending",
+                paymentId = "PAY-ROOM-PEND",
+                productId = PlatformProductIds.POS_PARFUM,
+                tenantId = posTenantId,
+                amount = 500_000L,
+                currency = "IDR",
+                method = PaymentMethod.CASH,
+                referenceNumber = null,
+                proofUri = null,
+                paidAt = issuedAtMs,
+                status = PaymentStatus.PENDING_VERIFICATION,
+                verifiedAt = null,
+                verificationNote = null,
+                createdAt = issuedAtMs,
+                updatedAt = issuedAtMs,
+            ),
+        )
+        database.paymentAllocationDao().insert(
+            PaymentAllocationEntity(
+                id = "alloc-room-pending",
+                paymentIdRef = "pay-room-pending",
+                targetType = PaymentAllocationTargetType.SUBSCRIPTION,
+                targetId = "sub-room-1",
+                allocatedAmount = 500_000L,
+                createdAt = issuedAtMs,
+            ),
+        )
+        assertEquals(
+            DomainErrorCode.PAYMENT_NOT_VERIFIED,
+            core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code,
+        )
+
+        // 4. Subscription DEMO / TRIAL tanpa pembayaran tetap berhasil walaupun tanpa alokasi pembayaran
+        database.openHelper.writableDatabase.execSQL("DELETE FROM payment_allocations WHERE id = ?", arrayOf("alloc-room-pending"))
+        val sub = database.subscriptionDao().getById("sub-room-1")!!
+        database.subscriptionDao().update(
+            sub.copy(
+                status = SubscriptionStatus.TRIAL,
+                source = SubscriptionSource.DEMO,
+            ),
+        )
+        val demoIssued = coreNoPayRepo.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof()))
+        assertTrue(demoIssued is DomainResult.Success)
+        assertEquals(1, database.licenseRecordDao().count())
+    }
+
+    @Test
+    fun roomIdempotentRetry_runsBeforeEligibility_andRejectsSuspendedRevokedSuperseded() = runTest {
+        val pos = database.productDao().getByProductId(PlatformProductIds.POS_PARFUM)!!
+        database.productDao().update(pos.copy(integrationStatus = IntegrationStatus.ENABLED, currentContractVersion = "v1"))
+
+        val core = buildCore(auditRepo)
+        val first = (core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())) as DomainResult.Success).value
+        val auditCountAfterFirst = database.auditEventDao().count()
+
+        // Setelah lic1 terbit, buat state subscription EXPIRED dan hapus alokasi payment.
+        val sub = database.subscriptionDao().getById("sub-room-1")!!
+        database.subscriptionDao().update(
+            sub.copy(
+                status = SubscriptionStatus.EXPIRED,
+                validUntil = baseNowMs - 10_000L,
+                graceUntil = baseNowMs - 5_000L,
+            ),
+        )
+        database.openHelper.writableDatabase.execSQL("DELETE FROM payment_allocations WHERE id = ?", arrayOf("alloc-room-1"))
+
+        // Retry reqId1 tetap sukses sebelum loadVerifiedContext & tidak menambah row.
+        val readyRetry = core.assessReadiness(posWire(reqId1, chal1, 0L))
+        assertTrue(readyRetry is DomainResult.Success)
+        assertTrue((readyRetry as DomainResult.Success).value.isIdempotentRetry)
+
+        val retry = (core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())) as DomainResult.Success).value
+        assertTrue(retry.isIdempotentRetry)
+        assertEquals(first.wireResponse, retry.wireResponse)
+        assertEquals(first.signatureBase64Url, retry.signatureBase64Url)
+        assertEquals(1, database.licenseRecordDao().count())
+        assertEquals(1, database.issuanceRequestDao().count())
+        assertEquals(auditCountAfterFirst, database.auditEventDao().count())
+
+        // Moderasi ke SUSPENDED -> retry ditolak CONFLICT.
+        val auditService = DefaultAuditService(auditRepo, txRunner, clockEpochMs = { baseNowMs + nowOffsetMs })
+        val moderateUc = SuspendOrRevokeLicenseUseCase(
+            licenseRepository = licenseRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            reauthClockEpochMs = { baseNowMs + nowOffsetMs },
+        )
+        assertTrue(
+            moderateUc(
+                SuspendOrRevokeLicenseRequest(first.licenseRecord.licenseId, LicenseModerationAction.SUSPEND, "Audit", proof()),
+            ) is DomainResult.Success,
+        )
+        assertEquals(DomainErrorCode.CONFLICT, core.assessReadiness(posWire(reqId1, chal1, 0L)).errorOrNull()?.code)
+        assertEquals(DomainErrorCode.CONFLICT, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code)
+
+        // Moderasi ke REVOKED -> retry tetap ditolak CONFLICT.
+        assertTrue(
+            moderateUc(
+                SuspendOrRevokeLicenseRequest(first.licenseRecord.licenseId, LicenseModerationAction.REVOKE, "Cabut", proof()),
+            ) is DomainResult.Success,
+        )
+        assertEquals(DomainErrorCode.CONFLICT, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code)
+
+        // Status SUPERSEDED -> retry juga ditolak CONFLICT.
+        assertTrue(licenseRepo.updateLicenseStatus(first.licenseRecord.id, LicenseStatus.SUPERSEDED) is DomainResult.Success)
+        assertEquals(DomainErrorCode.CONFLICT, core.assessReadiness(posWire(reqId1, chal1, 0L)).errorOrNull()?.code)
+        assertEquals(DomainErrorCode.CONFLICT, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code)
+    }
+
+    private fun buildCore(
+        auditRepository: AuditRepository,
+        includePaymentRepo: Boolean = true,
+    ): LicenseCore {
         val clock = QrClock { baseNowMs + nowOffsetMs }
         val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
         val gate = object : PosTrustedKeyProvisioningGate {
@@ -302,7 +445,7 @@ class LicenseCoreRoomTest {
             auditService = auditService,
             transactionRunner = txRunner,
             qrClock = clock,
-            paymentRepository = paymentRepo,
+            paymentRepository = if (includePaymentRepo) paymentRepo else null,
             reauthClockEpochMs = { baseNowMs + nowOffsetMs },
         )
     }
