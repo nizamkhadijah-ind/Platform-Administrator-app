@@ -340,7 +340,7 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 - [ ] Response replay, expired, sequence salah, atau challenge tidak cocok ditolak.
 - [ ] Retry request yang sama idempotent dan envelope tetap dapat dibuka oleh request private key yang masih berlaku.
 - [ ] Room migration menambahkan metadata public key tanpa menghapus data device, license, payment, atau audit.
-- [ ] Pencarian repository dan hasil build memastikan tidak ada field `catalog_key_b64` plaintext pada jalur Release v2, tidak ada key di log/source/APK, dan tidak ada fallback Debug.
+- [ ] Pencarian repository dan hasil build memastikan tidak ada field `catalog_key_b64` plaintext pada jalur Release v2, tidak ada key di log/source atau APK POS; kunci hanya tersedia pada APK Administrator sesuai P2-A dan tidak ada fallback Debug.
 - [ ] Build POS Release hanya dijalankan setelah interop test kedua repo lulus dan secret produksi dipasang secara aman.
 
 ## P2-A — Kunci Katalog Tertanam pada APK Administrator
