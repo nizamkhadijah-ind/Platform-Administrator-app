@@ -181,6 +181,7 @@ class PosQrBindingUiRobolectricTest {
         val savedTenant = harness.tenantRepo.tenants.values.single()
         assertEquals(posTenantId, savedTenant.tenantId)
         assertNotEquals(posTenantId, savedTenant.id)
+        composeRule.onNodeWithTag("qr_summary_central_business_id").performScrollTo().assertTextContains(savedTenant.id, substring = true)
         composeRule.onNodeWithTag("qr_pos_binding_central_id").performScrollTo().assertTextContains(savedTenant.id, substring = true)
         composeRule.onNodeWithTag("qr_pos_binding_device_status").performScrollTo().assertTextContains(DeviceStatus.PENDING.name, substring = true)
 

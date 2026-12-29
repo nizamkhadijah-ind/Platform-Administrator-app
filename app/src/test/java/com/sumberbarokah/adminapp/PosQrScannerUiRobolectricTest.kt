@@ -157,6 +157,7 @@ class PosQrScannerUiRobolectricTest {
         assertTrue(viewModel.onQrScanned(validPosWire()))
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("qr_summary_adapter_status").performScrollTo().assertTextContains("trusted key tertunda", substring = true)
         composeRule.onNodeWithTag("qr_pos_blocked_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("qr_pos_blocked_code").assertTextContains(DomainErrorCode.SIGNING_UNAVAILABLE.name, substring = true)
         assertTrue(composeRule.onAllNodesWithTag("qr_issue_pos_button").fetchSemanticsNodes().isEmpty())
@@ -182,6 +183,12 @@ class PosQrScannerUiRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("qr_pos_ready_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("qr_pos_ready_tenant").performScrollTo().assertTextContains("Toko Mawar")
+        composeRule.onNodeWithTag("qr_pos_ready_device").performScrollTo().assertTextContains(posDeviceId)
+        composeRule.onNodeWithTag("qr_pos_ready_plan_status").performScrollTo().assertTextContains("POS_PRO", substring = true)
+        composeRule.onNodeWithTag("qr_pos_ready_plan_status").performScrollTo().assertTextContains("ACTIVE", substring = true)
+        composeRule.onNodeWithTag("qr_pos_ready_sequence").performScrollTo().assertTextContains("3")
+        composeRule.onNodeWithTag("qr_pos_ready_key_id").performScrollTo().assertTextContains("adm-pos-ui-1")
         composeRule.onNodeWithTag("qr_issue_pos_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -208,7 +215,11 @@ class PosQrScannerUiRobolectricTest {
 
         val issued = viewModel.uiState.value.posIssuedQr
         assertNotNull(issued)
-        val decoded = PosQrResponseCodec.decodeWire(issued!!.wireResponse)
+        composeRule.onNodeWithTag("qr_response_response_id").performScrollTo().assertTextContains(issued!!.responseId)
+        composeRule.onNodeWithTag("qr_response_license_id").performScrollTo().assertTextContains(issued.licenseId)
+        composeRule.onNodeWithTag("qr_response_key_id").performScrollTo().assertTextContains(issued.keyId)
+        composeRule.onNodeWithTag("qr_response_valid_until").performScrollTo().assertIsDisplayed()
+        val decoded = PosQrResponseCodec.decodeWire(issued.wireResponse)
         assertTrue(decoded is PosQrResponseDecodeOutcome.Valid)
         assertTrue(
             PosQrSignatureVerifier.verifyDecodedResponse(

@@ -113,6 +113,7 @@ import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
 import com.sumberbarokah.adminapp.domain.model.DeviceStatus
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.usecase.qr.QrScanPreview
 import java.text.SimpleDateFormat
@@ -783,6 +784,15 @@ private fun QrScanPreviewPane(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     val notAvailable = stringResource(id = R.string.qr_value_unavailable)
+                    val resolvedCentralBusinessId = uiState.posBindingResult?.centralBusinessId
+                        ?: uiState.posBindingInspection?.existingTenant?.id
+                    val challengeDisplay = when {
+                        preview.status == QrValidationStatus.VALID ->
+                            stringResource(id = R.string.qr_challenge_redacted_valid)
+                        preview.requestId != null ->
+                            stringResource(id = R.string.qr_challenge_redacted_present)
+                        else -> notAvailable
+                    }
                     QrSummaryRow(
                         label = stringResource(id = R.string.qr_field_product),
                         value = preview.productDisplay ?: notAvailable,
@@ -794,6 +804,14 @@ private fun QrScanPreviewPane(
                         monospace = true,
                         valueTag = "qr_summary_tenant_id",
                     )
+                    if (!resolvedCentralBusinessId.isNullOrBlank()) {
+                        QrSummaryRow(
+                            label = stringResource(id = R.string.qr_field_central_business_id),
+                            value = resolvedCentralBusinessId,
+                            monospace = true,
+                            valueTag = "qr_summary_central_business_id",
+                        )
+                    }
                     QrSummaryRow(
                         label = stringResource(id = R.string.qr_field_device_id),
                         value = preview.deviceId ?: notAvailable,
@@ -805,6 +823,17 @@ private fun QrScanPreviewPane(
                         value = preview.requestId ?: notAvailable,
                         monospace = true,
                         valueTag = "qr_summary_request_id",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_challenge),
+                        value = challengeDisplay,
+                        valueTag = "qr_summary_challenge",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_contract_version),
+                        value = preview.schemaVersion ?: notAvailable,
+                        monospace = preview.schemaVersion != null,
+                        valueTag = "qr_summary_contract_version",
                     )
                     QrSummaryRow(
                         label = stringResource(id = R.string.qr_field_issued_at),
@@ -820,6 +849,12 @@ private fun QrScanPreviewPane(
                         label = stringResource(id = R.string.qr_field_validation_status),
                         value = statusLabel(preview.status),
                         valueTag = "qr_summary_status",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_field_adapter_status),
+                        value = resolveAdapterStatusLabel(preview = preview, uiState = uiState),
+                        monospace = preview.canonicalProductId == PlatformProductIds.LAUNDRY_MANAGEMENT,
+                        valueTag = "qr_summary_adapter_status",
                     )
                 }
             }
@@ -1215,7 +1250,9 @@ private fun PosQrIssuanceSection(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_pos_readiness_loading"),
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -1296,16 +1333,34 @@ private fun PosQrIssuanceSection(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = stringResource(
-                            id = R.string.qr_pos_ready_summary,
-                            readiness.planCode,
-                            readiness.subscriptionStatus.name,
-                            readiness.nextSequence,
-                            readiness.signingKeyId,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_field_tenant),
+                        value = readiness.tenantDisplayName,
+                        valueTag = "qr_pos_ready_tenant",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_field_device),
+                        value = readiness.deviceId,
+                        monospace = true,
+                        valueTag = "qr_pos_ready_device",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_field_plan),
+                        value = "${readiness.planCode} • ${readiness.subscriptionStatus.name}",
+                        valueTag = "qr_pos_ready_plan_status",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_field_next_sequence),
+                        value = readiness.nextSequence.toString(),
+                        monospace = true,
+                        valueTag = "qr_pos_ready_sequence",
+                    )
+                    QrSummaryRow(
+                        label = stringResource(id = R.string.qr_pos_field_signing_key),
+                        value = readiness.signingKeyId,
+                        monospace = true,
+                        valueTag = "qr_pos_ready_key_id",
                     )
                     if (readiness.isIdempotentRetry) {
                         Text(
@@ -1471,6 +1526,12 @@ private fun PosIssuedQrResultCard(issued: PosIssuedQrDisplay) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 QrSummaryRow(
+                    label = stringResource(id = R.string.qr_pos_field_response_id),
+                    value = issued.responseId,
+                    monospace = true,
+                    valueTag = "qr_response_response_id",
+                )
+                QrSummaryRow(
                     label = stringResource(id = R.string.qr_pos_field_license_id),
                     value = issued.licenseId,
                     monospace = true,
@@ -1493,9 +1554,18 @@ private fun PosIssuedQrResultCard(issued: PosIssuedQrDisplay) {
                     value = "${issued.planCode} • ${issued.subscriptionStatus.name}",
                     valueTag = "qr_response_plan_status",
                 )
+                val validityDisplay = if (issued.validFromEpochMs > 0L) {
+                    stringResource(
+                        id = R.string.qr_pos_field_validity_range,
+                        formatQrTimestamp(issued.validFromEpochMs),
+                        formatQrTimestamp(issued.validUntilEpochMs),
+                    )
+                } else {
+                    formatQrTimestamp(issued.validUntilEpochMs)
+                }
                 QrSummaryRow(
                     label = stringResource(id = R.string.qr_pos_field_validity),
-                    value = formatQrTimestamp(issued.validUntilEpochMs),
+                    value = validityDisplay,
                     valueTag = "qr_response_valid_until",
                 )
             }
@@ -1577,7 +1647,10 @@ private fun PosPinReauthDialog(
             Text(text = stringResource(id = R.string.qr_pos_reauth_dialog_title))
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     text = stringResource(id = R.string.qr_pos_reauth_dialog_body),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1651,7 +1724,10 @@ private fun PosDeviceAuthorizePinDialog(
             Text(text = stringResource(id = R.string.qr_pos_device_auth_dialog_title))
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     text = stringResource(id = R.string.qr_pos_device_auth_dialog_body, deviceId),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1812,6 +1888,26 @@ private fun statusLabel(status: QrValidationStatus): String = when (status) {
     QrValidationStatus.IDENTITY_MISMATCH -> stringResource(id = R.string.qr_status_identity_mismatch)
     QrValidationStatus.UNKNOWN_PRODUCT -> stringResource(id = R.string.qr_status_unknown_product)
     QrValidationStatus.INVALID_REQUEST -> stringResource(id = R.string.qr_status_invalid_request)
+}
+
+@Composable
+private fun resolveAdapterStatusLabel(
+    preview: QrScanPreview,
+    uiState: QrScannerUiState,
+): String = when (preview.canonicalProductId) {
+    PlatformProductIds.LAUNDRY_MANAGEMENT ->
+        stringResource(id = R.string.qr_adapter_status_pending_contract)
+    PlatformProductIds.POS_PARFUM -> when {
+        uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ||
+            uiState.posReadinessErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ||
+            uiState.posIssuanceErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
+            stringResource(id = R.string.qr_adapter_status_disabled)
+        uiState.posReadinessErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ->
+            stringResource(id = R.string.qr_adapter_status_enabled_key_pending)
+        else ->
+            stringResource(id = R.string.qr_adapter_status_enabled)
+    }
+    else -> stringResource(id = R.string.qr_value_unavailable)
 }
 
 @Composable

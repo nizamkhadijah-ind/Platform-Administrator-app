@@ -25,6 +25,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.barcode.common.internal.BarcodeSource
 import com.sumberbarokah.adminapp.core.qr.CameraFrameMedia
 import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
+import com.sumberbarokah.adminapp.core.qr.LengthPrefixedUtf8Codec
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.OfflineQrFrameProcessor
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
@@ -209,9 +210,12 @@ class QrScannerScreenRobolectricTest {
         composeRule.onNodeWithTag("qr_summary_tenant_id").assertTextContains(tenantId)
         composeRule.onNodeWithTag("qr_summary_device_id").assertTextContains(deviceId)
         composeRule.onNodeWithTag("qr_summary_request_id").assertTextContains(requestId)
+        composeRule.onNodeWithTag("qr_summary_challenge").performScrollTo().assertTextContains("disembunyikan", substring = true)
+        composeRule.onNodeWithTag("qr_summary_contract_version").performScrollTo().assertTextContains("v1")
         composeRule.onNodeWithTag("qr_summary_issued_at").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("qr_summary_expires_at").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("qr_summary_status").performScrollTo().assertTextContains("QR valid")
+        composeRule.onNodeWithTag("qr_summary_adapter_status").performScrollTo().assertTextContains("DISABLED_PENDING_CONTRACT")
         composeRule.onNodeWithTag("qr_adapter_boundary_notice").performScrollTo().assertIsDisplayed()
         assertFalse(
             composeRule.onAllNodesWithText("DISABLED_PENDING_CONTRACT", substring = true)
@@ -269,7 +273,26 @@ class QrScannerScreenRobolectricTest {
         assertTrue(viewModel.onQrScanned(mismatchWire))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("qr_validation_status_label").assertTextContains("Identitas tidak cocok")
-        composeRule.onNodeWithTag("qr_summary_status").assertTextContains("Identitas tidak cocok")
+        composeRule.onNodeWithTag("qr_summary_status").performScrollTo().assertTextContains("Identitas tidak cocok")
+        viewModel.rescan()
+
+        // Versi kontrak tidak didukung
+        assertTrue(viewModel.onQrScanned("POSQR-REQ|v2|payload"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("qr_validation_status_label").assertTextContains("Format tidak dikenal")
+        viewModel.rescan()
+
+        // Payload terlalu besar
+        val oversizedWire = "POSQR-REQ|v1|" + "a".repeat(LengthPrefixedUtf8Codec.MAX_WIRE_LENGTH_CHARS + 100)
+        assertTrue(viewModel.onQrScanned(oversizedWire))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("qr_validation_status_label").assertTextContains("Request tidak valid")
+        viewModel.rescan()
+
+        // Malformed QR (empty string)
+        assertTrue(viewModel.onQrScanned(""))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("qr_validation_status_label").assertTextContains("Format tidak dikenal")
     }
 
     @Test
