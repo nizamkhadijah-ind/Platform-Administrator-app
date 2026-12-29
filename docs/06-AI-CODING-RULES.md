@@ -76,6 +76,23 @@
 10. Root authorization tidak boleh dilewati. Restore database tidak memulihkan private key Keystore lama.
 11. Gunakan prinsip least privilege dan fail-closed.
 
+
+## 5A. Aturan Wajib T14 — Backup, Restore, dan Recovery
+
+1. Gunakan hanya AES-256-GCM dengan Argon2id parameter tetap: 19 MiB, 2 iterations, parallelism 1, output 32 byte; salt 16 byte, nonce 12 byte, tag 16 byte.
+2. Jangan membuat algoritma kriptografi, KDF, envelope, parser, atau primitive sendiri. Gunakan library Argon2id Android/JVM yang terpelihara; periksa Gradle/minSdk dan kompatibilitas sebelum memilih versi. Jangan mengarang versi dependency.
+3. Jangan mengubah/menurunkan parameter KDF, cipher, ukuran salt/nonce/tag, atau batas envelope tanpa persetujuan pemilik.
+4. Header envelope wajib diautentikasi sebagai AES-GCM AAD. Tolak algoritma/parameter/versi/ukuran tidak dikenal sebelum alokasi besar.
+5. Password, derived key, plaintext snapshot, private key, dan secret tidak boleh disimpan permanen, dikirim ke log, atau dimasukkan ke backup. Bersihkan buffer/file sementara secepat mungkin.
+6. Jangan menyalin database utama ketika WAL masih memiliki transaksi committed yang belum di-checkpoint. Gunakan snapshot SQLite konsisten dan barrier transaksi.
+7. Restore tidak boleh mengganti database aktif sebelum autentikasi GCM, kompatibilitas, SQLite integrity_check, dan foreign_key_check berhasil.
+8. Restore wajib maintenance mode, rollback copy, verifikasi reopen, dan pemulihan rollback saat gagal.
+9. Jangan menganggap private key Android Keystore ikut dipulihkan dari backup.
+10. Recovery perangkat baru wajib membuat key baru dan memverifikasi Root authorization terhadap Root public key tepercaya. Jika key/protokol Root belum tersedia, laporkan blocker dan fail-closed; jangan membuat fake key/certificate atau bypass.
+11. Pemilik wajib menonaktifkan perangkat lama secara operasional sebelum perangkat baru diaktifkan. Jangan mengklaim aplikasi offline dapat mencabut perangkat lama yang terputus atau menjamin single-active-admin secara teknis.
+12. Jangan mengaktifkan recovery lintas perangkat hanya berdasarkan password backup atau PIN lokal.
+
+
 ## 6. Aturan UI dan State
 
 - UI hanya Compose; UI tidak mengakses DAO, Room, Keystore, atau SigningService secara langsung.
