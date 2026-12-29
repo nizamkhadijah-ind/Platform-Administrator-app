@@ -22,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lock
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Token
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +75,9 @@ fun FoundationRootScreen(
     onOpenPayments: (() -> Unit)? = null,
     onOpenCredits: (() -> Unit)? = null,
     onOpenQrScanner: (() -> Unit)? = null,
+    onOpenDashboard: (() -> Unit)? = null,
+    onOpenLicenses: (() -> Unit)? = null,
+    onOpenAudit: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -409,6 +415,66 @@ fun FoundationRootScreen(
                         )
                         Text(
                             text = stringResource(id = R.string.qr_scanner_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenDashboard != null) {
+                    OutlinedButton(
+                        onClick = onOpenDashboard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_dashboard_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Dashboard,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.dashboard_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenLicenses != null) {
+                    OutlinedButton(
+                        onClick = onOpenLicenses,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_licenses_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VerifiedUser,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.licenses_entry_button),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                if (onOpenAudit != null) {
+                    OutlinedButton(
+                        onClick = onOpenAudit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_audit_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(id = R.string.audit_entry_button),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

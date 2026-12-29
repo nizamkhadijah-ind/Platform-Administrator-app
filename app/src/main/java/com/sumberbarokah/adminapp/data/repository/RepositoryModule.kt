@@ -4,6 +4,7 @@ import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
 import com.sumberbarokah.adminapp.domain.repository.AuditRepository
 import com.sumberbarokah.adminapp.domain.repository.BackupRepository
 import com.sumberbarokah.adminapp.domain.repository.CreditRepository
+import com.sumberbarokah.adminapp.domain.repository.DashboardRepository
 import com.sumberbarokah.adminapp.domain.repository.DeviceRepository
 import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
 import com.sumberbarokah.adminapp.domain.repository.PaymentRepository
@@ -65,6 +66,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAuditRepository(impl: AuditRepositoryImpl): AuditRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindDashboardRepository(impl: DashboardRepositoryImpl): DashboardRepository
 
     @Binds
     @Singleton

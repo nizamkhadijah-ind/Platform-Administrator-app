@@ -16,4 +16,6 @@ interface AuditRepository {
     suspend fun query(filter: AuditQueryFilter): DomainResult<AuditQueryPage>
     fun observeAll(): Flow<List<AuditEvent>>
     suspend fun count(): DomainResult<Int>
+    suspend fun getDistinctEntityTypes(): DomainResult<List<String>> = DomainResult.Success(emptyList())
+    suspend fun getDistinctActions(): DomainResult<List<String>> = DomainResult.Success(emptyList())
 }

@@ -61,4 +61,12 @@ interface LicenseRecordDao {
 
     @Query("SELECT COUNT(*) FROM license_records")
     suspend fun count(): Int
+
+    @Query("SELECT status, COUNT(*) AS count FROM license_records GROUP BY status")
+    suspend fun countGroupedByStatus(): List<LicenseStatusCountTuple>
 }
+
+data class LicenseStatusCountTuple(
+    val status: LicenseStatus,
+    val count: Int,
+)

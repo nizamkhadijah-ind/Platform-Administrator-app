@@ -38,4 +38,12 @@ interface SubscriptionDao {
 
     @Query("SELECT COUNT(*) FROM subscriptions")
     suspend fun count(): Int
+
+    @Query("SELECT status, COUNT(*) AS count FROM subscriptions GROUP BY status")
+    suspend fun countGroupedByStatus(): List<SubscriptionStatusCountTuple>
 }
+
+data class SubscriptionStatusCountTuple(
+    val status: com.sumberbarokah.adminapp.data.local.entity.SubscriptionStatus,
+    val count: Int,
+)

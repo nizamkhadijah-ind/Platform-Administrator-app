@@ -49,4 +49,7 @@ interface DeviceDao {
 
     @Query("SELECT COUNT(*) FROM devices")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM devices WHERE status = :status")
+    suspend fun countByStatus(status: DeviceStatus): Int
 }

@@ -33,4 +33,12 @@ interface CreditLotDao {
 
     @Query("SELECT COUNT(*) FROM credit_lots")
     suspend fun count(): Int
+
+    @Query("SELECT status, COUNT(*) AS count FROM credit_lots GROUP BY status")
+    suspend fun countGroupedByStatus(): List<CreditLotStatusCountTuple>
 }
+
+data class CreditLotStatusCountTuple(
+    val status: com.sumberbarokah.adminapp.data.local.entity.CreditLotStatus,
+    val count: Int,
+)

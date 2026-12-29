@@ -12,10 +12,16 @@ import androidx.compose.runtime.setValue
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
+import com.sumberbarokah.adminapp.feature.audit.AuditScreen
+import com.sumberbarokah.adminapp.feature.audit.AuditViewModel
 import com.sumberbarokah.adminapp.feature.credits.CreditsScreen
 import com.sumberbarokah.adminapp.feature.credits.CreditsViewModel
+import com.sumberbarokah.adminapp.feature.dashboard.DashboardScreen
+import com.sumberbarokah.adminapp.feature.dashboard.DashboardViewModel
 import com.sumberbarokah.adminapp.feature.devices.DevicesScreen
 import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
+import com.sumberbarokah.adminapp.feature.licenses.LicensesScreen
+import com.sumberbarokah.adminapp.feature.licenses.LicensesViewModel
 import com.sumberbarokah.adminapp.feature.payments.PaymentsScreen
 import com.sumberbarokah.adminapp.feature.payments.PaymentsViewModel
 import com.sumberbarokah.adminapp.feature.plans.PlansScreen
@@ -43,6 +49,9 @@ private enum class FoundationDestination {
     PAYMENTS,
     CREDITS,
     QR_SCANNER,
+    DASHBOARD,
+    LICENSES,
+    AUDIT,
 }
 
 @AndroidEntryPoint
@@ -60,6 +69,9 @@ class MainActivity : ComponentActivity() {
     private val paymentsViewModel: PaymentsViewModel by viewModels()
     private val creditsViewModel: CreditsViewModel by viewModels()
     private val qrScannerViewModel: QrScannerViewModel by viewModels()
+    private val dashboardViewModel: DashboardViewModel by viewModels()
+    private val licensesViewModel: LicensesViewModel by viewModels()
+    private val auditViewModel: AuditViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,6 +126,30 @@ class MainActivity : ComponentActivity() {
                             onNavigateBack = { destination = FoundationDestination.ROOT },
                             onLockApp = onLockApp,
                         )
+                        FoundationDestination.DASHBOARD -> DashboardScreen(
+                            viewModel = dashboardViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                            onOpenLicenses = { destination = FoundationDestination.LICENSES },
+                            onOpenAudit = { destination = FoundationDestination.AUDIT },
+                            onOpenProducts = { destination = FoundationDestination.PRODUCTS },
+                            onOpenTenants = { destination = FoundationDestination.TENANTS },
+                            onOpenDevices = { destination = FoundationDestination.DEVICES },
+                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
+                            onOpenPayments = { destination = FoundationDestination.PAYMENTS },
+                            onOpenCredits = { destination = FoundationDestination.CREDITS },
+                            onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
+                        )
+                        FoundationDestination.LICENSES -> LicensesScreen(
+                            viewModel = licensesViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
+                        FoundationDestination.AUDIT -> AuditScreen(
+                            viewModel = auditViewModel,
+                            onNavigateBack = { destination = FoundationDestination.ROOT },
+                            onLockApp = onLockApp,
+                        )
                         FoundationDestination.ROOT -> FoundationRootScreen(
                             appInfo = appFoundationInfo,
                             onOpenSecuritySettings = onOpenSecuritySettings,
@@ -126,6 +162,9 @@ class MainActivity : ComponentActivity() {
                             onOpenPayments = { destination = FoundationDestination.PAYMENTS },
                             onOpenCredits = { destination = FoundationDestination.CREDITS },
                             onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
+                            onOpenDashboard = { destination = FoundationDestination.DASHBOARD },
+                            onOpenLicenses = { destination = FoundationDestination.LICENSES },
+                            onOpenAudit = { destination = FoundationDestination.AUDIT },
                         )
                     }
                 }

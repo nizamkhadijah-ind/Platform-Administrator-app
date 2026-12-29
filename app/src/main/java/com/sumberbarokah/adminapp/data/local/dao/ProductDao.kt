@@ -48,6 +48,9 @@ interface ProductDao {
     @Query("SELECT COUNT(*) FROM products")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM products WHERE status = :status")
+    suspend fun countByStatus(status: com.sumberbarokah.adminapp.data.local.entity.ProductStatus): Int
+
     @Query(
         """
         SELECT

@@ -88,4 +88,10 @@ interface AuditEventDao {
 
     @Query("SELECT COUNT(*) FROM audit_events")
     suspend fun count(): Int
+
+    @Query("SELECT DISTINCT entity_type FROM audit_events ORDER BY entity_type ASC")
+    suspend fun getDistinctEntityTypes(): List<String>
+
+    @Query("SELECT DISTINCT action FROM audit_events ORDER BY action ASC")
+    suspend fun getDistinctActions(): List<String>
 }

@@ -47,6 +47,9 @@ interface TenantDao {
     @Query("SELECT COUNT(*) FROM tenants")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM tenants WHERE status = :status")
+    suspend fun countByStatus(status: com.sumberbarokah.adminapp.data.local.entity.TenantStatus): Int
+
     @Query(
         """
         SELECT

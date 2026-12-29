@@ -33,4 +33,12 @@ interface PaymentDao {
 
     @Query("SELECT COUNT(*) FROM payments")
     suspend fun count(): Int
+
+    @Query("SELECT status, COUNT(*) AS count FROM payments GROUP BY status")
+    suspend fun countGroupedByStatus(): List<PaymentStatusCountTuple>
 }
+
+data class PaymentStatusCountTuple(
+    val status: com.sumberbarokah.adminapp.data.local.entity.PaymentStatus,
+    val count: Int,
+)

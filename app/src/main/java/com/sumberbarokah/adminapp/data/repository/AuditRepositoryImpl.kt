@@ -125,4 +125,10 @@ class AuditRepositoryImpl @Inject constructor(
 
     override suspend fun count(): DomainResult<Int> =
         runStorageOperation("menghitung audit event") { auditEventDao.count() }
+
+    override suspend fun getDistinctEntityTypes(): DomainResult<List<String>> =
+        runStorageOperation("membaca daftar entity type audit") { auditEventDao.getDistinctEntityTypes() }
+
+    override suspend fun getDistinctActions(): DomainResult<List<String>> =
+        runStorageOperation("membaca daftar aksi audit") { auditEventDao.getDistinctActions() }
 }
