@@ -277,14 +277,16 @@
 - `feature/backup/*`
 - `data/local/dao/BackupRecordDao.kt`
 **Acceptance Criteria:**
-- Backup terenkripsi diekspor via SAF dan dapat dipindahkan antarperangkat.
-- Password/derived key tidak disimpan.
-- Validasi integritas, schema/app version, dan kompatibilitas dilakukan sebelum restore.
-- Restore menggunakan maintenance mode; file gagal tidak menyentuh database aktif.
+- Backup terenkripsi AES-256-GCM; Argon2id 19 MiB / 2 iterations / parallelism 1 / 32-byte output; salt 16 byte, nonce 12 byte, tag 16 byte.
+- Envelope berversi memakai magic `SBADM-BKP`, header maksimum 4 KiB, file maksimum 512 MiB, seluruh header diautentikasi sebagai AAD; parameter tidak sesuai ditolak.
+- Backup diekspor via SAF dan dapat dipindahkan antarperangkat; password/derived key tidak disimpan/log.
+- Snapshot database konsisten terhadap transaksi aktif dan WAL.
+- Validasi GCM, schema/app compatibility, SQLite `integrity_check`, dan `foreign_key_check` selesai sebelum database aktif disentuh.
+- Restore memakai maintenance mode, rollback copy, swap/reopen verification; file gagal tidak merusak database aktif.
 - Keystore private key lama tidak dianggap pulih dari backup.
-- Perangkat baru membuat key baru dan wajib Root authorization.
-- Tidak ada dua administrator aktif akibat restore tanpa prosedur otorisasi.
-**Tes:** TC-14.
+- Perangkat baru membuat key baru dan wajib Root authorization terverifikasi; jika Root public key/protokol belum tersedia, recovery lintas perangkat fail-closed.
+- Pemilik wajib menonaktifkan perangkat lama secara operasional sebelum perangkat baru diaktifkan; UI menjelaskan bahwa pencabutan teknis perangkat lama yang offline tidak dapat dijamin.
+**Tes:** TC-14, TC-14A, TC-14B.
 
 ### T15 — Final Hardening, End-to-End, and Release Candidate
 **Prasyarat:** T00–T14 lulus; semua kontrak produksi yang diperlukan sudah diverifikasi.
@@ -299,6 +301,21 @@
 - Offline flow, database migration, security, QR, dan backup/recovery diuji.
 - Identitas aplikasi, versioning, dan signing release tervalidasi.
 **Tes:** TC-15.
+
+
+## 2.14A. Keputusan Keamanan T14 yang Mengikat
+
+T14 menggunakan keputusan berikut:
+- AES-256-GCM; Argon2id memory 19 MiB, iterations 2, parallelism 1, output 32 byte; salt 16 byte; nonce 12 byte; tag 16 byte.
+- Envelope binary berversi dengan magic `SBADM-BKP`; header maksimum 4 KiB; file maksimum 512 MiB; seluruh header menjadi GCM AAD. Parameter KDF selain nilai tetap ditolak.
+- Library Argon2id harus terpelihara dan kompatibel dengan Gradle/minSdk proyek. Pilih versi hanya setelah inspeksi konfigurasi; jika tidak tersedia/kompatibel, tandai [TERHALANG], jangan ganti algoritma/parameter.
+- Snapshot harus konsisten terhadap transaksi dan WAL.
+- Restore wajib decrypt ke file sementara, cek schema/app compatibility, SQLite `integrity_check` dan `foreign_key_check`, kemudian maintenance mode + rollback copy + swap/reopen verification.
+- Password/derived key/plaintext sementara tidak disimpan/log; private key Keystore tidak masuk backup.
+- Recovery perangkat baru membuat key baru dan membutuhkan Root authorization yang mengikat device identity, public-key fingerprint, authorization ID, expiry, serta anti-replay. Root public key/protokol belum tersedia berarti recovery lintas perangkat tetap [TERHALANG] dan fail-closed.
+- Pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional sebelum perangkat baru diaktifkan.
+- Batasan: sistem offline tidak dapat menjamin pencabutan teknis perangkat lama yang terputus. Acceptance hanya dapat menyatakan prosedur operasional dan penjelasan UI, bukan jaminan teknis dua perangkat tidak pernah aktif bersamaan.
+
 
 ## 3. Definition of Done per Task
 
