@@ -30,6 +30,10 @@ data class QrScanPreview(
     val issuedAtEpochMs: Long? = null,
     val expiresAtEpochMs: Long? = null,
     val pairingCode: String? = null,
+    val deviceSigningKeyFingerprintSha256: String? = null,
+    val requestEcdhPublicKeySpkiB64: String? = null,
+    val catalogVersion: String? = null,
+    val catalogAssetSha256: String? = null,
     val adapterBoundaryNote: String,
 )
 
@@ -61,6 +65,10 @@ class ParseQrRequestUseCase(
                     issuedAtEpochMs = req.issuedAtEpochMs,
                     expiresAtEpochMs = req.expiresAtEpochMs,
                     pairingCode = req.pairingCode,
+                    deviceSigningKeyFingerprintSha256 = req.deviceSigningKeyFingerprintSha256,
+                    requestEcdhPublicKeySpkiB64 = req.requestEcdhPublicKeySpkiB64,
+                    catalogVersion = req.catalogVersion,
+                    catalogAssetSha256 = req.catalogAssetSha256,
                     adapterBoundaryNote = buildAdapterBoundaryNote(req.canonicalProductId),
                 )
             }
@@ -82,6 +90,10 @@ class ParseQrRequestUseCase(
                     issuedAtEpochMs = summary?.issuedAtEpochMs,
                     expiresAtEpochMs = summary?.expiresAtEpochMs,
                     pairingCode = summary?.pairingCode,
+                    deviceSigningKeyFingerprintSha256 = null,
+                    requestEcdhPublicKeySpkiB64 = null,
+                    catalogVersion = null,
+                    catalogAssetSha256 = null,
                     adapterBoundaryNote = buildAdapterBoundaryNote(summary?.canonicalProductId),
                 )
             }
