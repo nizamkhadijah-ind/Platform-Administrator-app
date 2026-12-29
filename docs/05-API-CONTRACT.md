@@ -572,41 +572,23 @@ Tabel `devices` menyimpan hanya public key SPKI, fingerprint, waktu binding, dan
 - AES-GCM: AES-256-GCM, nonce/IV 12 byte acak, authentication tag 128 bit disertakan pada ciphertext. Plaintext tepat 32 byte AES catalog key. Reject panjang/encoding/curve/field/order yang tidak tepat.
 - Secret sementara (shared secret, HKDF output, decrypted catalog key buffers) dibersihkan best-effort setelah dipakai; jangan log nilai, Base64, atau dump object yang memuatnya.
 
-### P2-A — Bootstrap Kunci Katalog Administrator (wajib sebelum POS Release)
+### P2-A — Kunci Katalog Tertanam pada APK Administrator (menggantikan rancangan provisioning sebelumnya)
 
-### Format provisioning artifact Admin v1 (normatif)
-File artifact UTF-8 JSON dengan field wajib dan tanpa field tambahan:
-- `envelope_version`: `POS-CATALOG-ADMIN-PROVISION-V1`
-- `product_id`: `POS_PARFUM`
-- `catalog_version`: versi asset yang akan dipakai POS
-- `catalog_asset_sha256`: 64 karakter lowercase hex
-- `recipient_key_fingerprint_sha256`: 64 karakter lowercase hex dari public key provisioning Admin
-- `ephemeral_public_key_spki_b64`: Base64 standar tanpa whitespace dari X.509 SPKI P-256 public key CI ephemeral
-- `salt_b64`: Base64 standar dari salt acak 32 byte
-- `iv_b64`: Base64 standar dari nonce 12 byte
-- `ciphertext_b64`: Base64 standar dari ciphertext AES-GCM termasuk tag 16 byte
+**Keputusan arsitektur:** hanya ada satu perangkat Administrator yang dikelola pemilik. Kunci AES-256 katalog produksi ditanam ke APK Administrator saat build. Risiko kunci dapat diekstrak dari APK melalui reverse engineering diterima secara sadar untuk MVP. Ini adalah kompromi operasional, bukan klaim bahwa kunci aman dari pemilik APK yang berniat membongkarnya.
 
-AAD dan HKDF info suffix menggunakan canonical length-prefixed UTF-8 dengan urutan: `envelope_version`, `product_id`, `catalog_version`, `catalog_asset_sha256`, `recipient_key_fingerprint_sha256`. Domain separator HKDF info adalah UTF-8 `POS-CATALOG-ADMIN-PROVISION-V1\n`. Plaintext tepat 32 byte. Reject JSON duplicate/unknown fields, invalid Base64, malformed SPKI, fingerprint mismatch, ukuran salah, dan tag invalid. File tidak boleh memuat raw key atau signature/plaintext lain.
+**Alur kunci:**
+1. GitHub Actions repositori Administrator menerima secret `ADMIN_CATALOG_PRODUCTION_KEY_B64` berisi tepat 32 byte AES-256 dalam Base64.
+2. Build memasukkan kunci ke artefak APK Administrator melalui mekanisme generated asset/source saat build. Nilai secret tidak boleh ditulis ke Git, log, output build, atau artifact selain APK final yang memang memuatnya.
+3. Repositori POS memakai secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` dengan nilai byte yang sama hanya saat pipeline mengenkripsi asset katalog. Kunci tidak ditanam ke APK POS.
+4. Kedua pipeline memvalidasi panjang kunci 32 byte dan fingerprint SHA-256 kunci yang sama dengan fingerprint metadata katalog. Fingerprint bukan pengganti kunci dan tidak boleh dipakai untuk menurunkan kunci.
+5. Administrator menggunakan kunci tertanam hanya di memori untuk menerbitkan envelope katalog yang terikat pada perangkat POS. Kunci tidak ditampilkan UI, tidak ditulis ke database/backup/log, dan buffer sementara dibersihkan best-effort.
+6. POS tetap membuka envelope hanya dengan ECDH private key request yang sesuai, setelah memverifikasi tanda tangan Administrator, identitas, expiry, challenge, replay, metadata katalog, dan GCM tag.
 
-
-**Pemisahan tanggung jawab dan alur provisioning:**
-1. Administrator membuat pasangan ECDH P-256 khusus provisioning katalog di Android Keystore. Private key non-exportable; aplikasi hanya menampilkan/mengekspor public key SPKI Base64 dan fingerprint SHA-256.
-2. Operator memasukkan public key tersebut ke GitHub Actions secret POS bernama `ADMIN_CATALOG_PROVISIONING_PUBLIC_KEY_B64`. Public key bukan rahasia, tetapi harus dipastikan berasal dari instalasi Administrator yang benar.
-3. Hanya repositori POS yang menyimpan secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` (32-byte AES-256). Secret ini dipakai CI untuk mengenkripsi asset katalog dan membuat provisioning envelope untuk Administrator. Jangan membuat secret yang sama di repositori Administrator.
-4. CI membuat envelope provisioning memakai ECDH P-256 ephemeral + HKDF-SHA256 + AES-256-GCM, terikat pada fingerprint public key Administrator, envelope version, product_id POS, catalog_version, dan asset SHA-256. CI menerbitkan envelope sebagai artifact terenkripsi terpisah; tidak mencetak plaintext key atau envelope key ke log.
-5. Operator mengimpor artifact melalui Android Storage Access Framework ke Administrator. Aplikasi memverifikasi fingerprint target, membuka envelope dengan private key Android Keystore, lalu mengenkripsi kunci katalog untuk penyimpanan lokal memakai kunci AES lokal yang dibuat Android Keystore. Simpan hanya ciphertext, IV, versi, dan metadata aman; jangan simpan plaintext key di Room, DataStore, SharedPreferences, file biasa, backup, atau log.
-6. Saat menerbitkan QR POS, Administrator membuka ciphertext lokal hanya sementara di memori, membungkus AES catalog key untuk ECDH request key POS, lalu membersihkan buffer best-effort. Kunci tidak boleh diekspor atau ditampilkan UI.
-7. Jika Administrator diganti/reset, public key provisioning berubah. Operator harus memperbarui secret public key dan menghasilkan artifact provisioning baru melalui CI. Jangan menyediakan bypass atau fallback plaintext.
-
-**Batas secret:**
-- `CENTRAL_CATALOG_PRODUCTION_KEY_B64`: hanya GitHub Actions secret repositori POS.
-- `ADMIN_CATALOG_PROVISIONING_PUBLIC_KEY_B64`: GitHub Actions secret POS berisi public key saja.
-- Tidak ada catalog AES secret di repositori Administrator, source code, BuildConfig, APK, QR plaintext, atau Git.
-- Build POS Release dan provisioning artifact harus memakai key/catalog version/hash yang sama; mismatch membuat build/issuance gagal tertutup.
-
-
-### Penolakan
-- Tolak key fingerprint berubah, signature perangkat invalid, pairing belum disetujui, ECDH SPKI malformed, envelope tidak lengkap, atau metadata katalog tidak cocok.
-- Jangan fallback ke plaintext v1, Debug key, atau kunci hardcoded.
-- Jangan mengaktifkan jalur Laundry atau mengubah kontrak Laundry.
-- Secret produksi POS baru boleh diprovisikan setelah test interop v2 kedua aplikasi lulus.
+**Batas keamanan:**
+- Secret GitHub Actions Administrator: `ADMIN_CATALOG_PRODUCTION_KEY_B64`.
+- Secret GitHub Actions POS: `CENTRAL_CATALOG_PRODUCTION_KEY_B64`, harus berisi byte yang sama.
+- Kunci hanya tertanam pada APK Administrator; tidak ada kunci plaintext dalam APK POS.
+- Tidak ada provisioning artifact, provisioning public key, import file, atau provisioning ECDH key pair Administrator.
+- Rotasi kunci memerlukan pembaruan kedua Actions secrets dan penerbitan ulang asset katalog serta APK Administrator yang cocok. Versi/hash/fingerprint tidak cocok harus ditolak fail-closed.
+- Kunci yang tertanam dapat diekstrak dari APK Administrator. Obfuscation boleh mempersulit inspeksi kasual tetapi tidak boleh disebut sebagai perlindungan kriptografis.
+- Jangan pernah mengirim kunci sebagai `catalog_key_b64` plaintext dalam QR. Tetap gunakan pembungkusan ECDH P-256 + HKDF-SHA256 + AES-256-GCM pada response v2.
