@@ -274,6 +274,7 @@ fun QrScannerScreen(
                         onRegisterAndBindPos = { displayName ->
                             viewModel.registerAndBindPosFromQr(tenantDisplayName = displayName)
                         },
+                        onPairingCodeConfirmed = viewModel::setPairingCodeConfirmed,
                         onRequestAuthorizePosDevice = viewModel::requestAuthorizeBoundPosDevice,
                         onRequestPosIssuance = viewModel::requestPosIssuance,
                         modifier = Modifier.fillMaxSize(),
@@ -829,7 +830,7 @@ private fun QrScanPreviewPane(
                         monospace = true,
                         valueTag = "qr_summary_request_id",
                     )
-                    if (!preview.pairingCode.isNullOrBlank()) {
+                    if (!uiState.preview?.pairingCode.isNullOrBlank()) {
                         QrSummaryRow(
                             label = "Kode pencocokan perangkat",
                             value = preview.pairingCode,
@@ -1138,7 +1139,7 @@ private fun PosQrBindingSection(
                         Button(
                             onClick = { onRegisterAndBindPos(outletDisplayName) },
                             enabled = !uiState.isBindingPosEntity &&
-                                (preview.pairingCode.isNullOrBlank() || uiState.pairingCodeConfirmed),
+                                (uiState.preview?.pairingCode.isNullOrBlank() == true || uiState.pairingCodeConfirmed),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
