@@ -364,3 +364,29 @@ Pemetaan ini mengikat target implementasi ke nama tabel/kolom di `03-DATABASE-SC
 | T15 | Tidak menambah tabel; verifikasi seluruh schema dan migrasi |
 
 Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. API camelCase dipetakan sesuai bagian 11 pada `05-API-CONTRACT.md`. Tidak ada tabel/kolom implisit baru yang boleh dibuat oleh implementasi.
+
+## P2 — POS Catalog Key Device-Bound Provisioning (Release Gate)
+
+**Status:** [TERHALANG IMPLEMENTASI] — wajib selesai sebelum secret katalog produksi dibuat dan POS Release APK dinyatakan siap.
+**Prasyarat:**
+- T11 QR issuer dan T15 release hardening sudah LULUS.
+- Addendum P2 pada `docs/05-API-CONTRACT.md` dan kolom perangkat pada `docs/03-DATABASE-SCHEMA.md` menjadi kontrak.
+- Tidak mengubah adapter Laundry.
+
+**Target file utama:**
+- QR parser/model/codec POS request v2 dan response v2.
+- `DeviceEntity`, DAO/repository/mapper, Room database migration dan schema export.
+- POS device identity/proof-of-possession Android Keystore.
+- Admin QR parser, POS adapter, issuance/envelope builder, SigningService integration, pairing approval UI/ViewModel.
+- Unit test codec/crypto, Room migration, issuance transaction, dan instrumentation test pairing.
+
+**Acceptance Criteria:**
+- POS membuat ECDSA identity non-exportable dan ECDH request key pair non-exportable; request ditandatangani dan menyertakan SPKI/fingerprint.
+- Admin menampilkan pairing code dan hanya mengikat key setelah operator mengonfirmasi kode cocok dengan layar POS.
+- Request berikutnya wajib membuktikan possession dan memakai fingerprint terikat; key mismatch ditolak.
+- AES-256 catalog key dibungkus dengan ECDH P-256 + HKDF-SHA256 + AES-256-GCM; AAD mengikat product/tenant/device/request/challenge/catalog version/asset hash/device fingerprint.
+- Admin menandatangani seluruh envelope; POS memverifikasi signature dan membuka envelope hanya pada perangkat pemilik private key.
+- Tidak ada plaintext catalog key di QR, source, APK, database biasa, atau log.
+- Migrasi Room non-destructive; schema export dan migration test lulus.
+- Wrong-device, altered key, altered AAD, ciphertext/tag tampering, replay, expiry, invalid signature, pairing mismatch, dan retry idempotency diuji.
+- Secret `CENTRAL_CATALOG_PRODUCTION_KEY_B64` belum dibuat/dipasang sebelum seluruh acceptance di kedua repo lulus.
