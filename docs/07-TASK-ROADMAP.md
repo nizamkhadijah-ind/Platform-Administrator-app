@@ -404,3 +404,25 @@ Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. AP
 - Test memastikan kunci hilang/salah panjang, fingerprint katalog tidak cocok, metadata salah, GCM tampering, wrong-device, replay, dan expiry ditolak.
 - Dokumentasi menyatakan eksplisit risiko ekstraksi kunci dari APK Administrator diterima untuk MVP; jangan mengklaim kunci tidak dapat diekstrak.
 - Tidak ada import provisioning envelope, provisioning key pair Admin, atau artifact provisioning.
+
+
+## P2-C — Unified Activation + Central Catalog Response (Lintas Aplikasi)
+
+**Prasyarat:** P2-A sinkronisasi kunci build LULUS; kontrak P2-B device-bound ECDH/signature tersedia; APK Administrator Release terpasang; kontrak P2-C pada kedua repository selaras.
+
+**Target file:** QR request/response adapter POS, activation/issuance use case Admin, catalog envelope crypto/provider, verifier/decryptor POS, repository transaksi aktivasi/katalog, dependency injection, serta unit/interoperability tests. Temukan path aktual sebelum mengubah; jangan membuat codec/provider paralel.
+
+**Target:** Satu QR request POS → satu scan Admin → satu QR response Admin → satu scan POS. Response membawa hasil aktivasi dan envelope katalog jika entitlement valid.
+
+**Acceptance Criteria:**
+- Request v2 memuat stable device signing identity, ephemeral ECDH request public key, proof-of-possession, challenge, dan pairing code.
+- Admin memvalidasi signature, product/tenant/device, challenge, expiry, replay; pairing mismatch membatalkan proses tanpa binding.
+- Satu response v2 memuat claim aktivasi dan encrypted catalog key envelope hanya bila entitled.
+- Envelope memakai ECDH P-256 + HKDF-SHA256 + AES-256-GCM serta AAD/field order kontrak.
+- Signature Admin mencakup seluruh canonical response.
+- POS memverifikasi seluruh claim/envelope sebelum commit; aktivasi + key application atomik bila katalog diwajibkan.
+- Tanpa entitlement katalog, aktivasi normal tetap selesai tanpa envelope.
+- Tidak ada QR katalog terpisah, import file, provisioning artifact, plaintext catalog_key_b64, fallback plaintext, atau scan tambahan.
+- Wrong device, replay, pairing mismatch, tampering, expiry, signature invalid, dan key/fingerprint/hash/version mismatch ditolak fail-closed.
+- Retry idempoten; Laundry tetap DISABLED_PENDING_CONTRACT.
+- Build, unit, dan interoperability tests kedua aplikasi lulus. E2E fisik belum dinyatakan lulus sebelum uji dua perangkat.
