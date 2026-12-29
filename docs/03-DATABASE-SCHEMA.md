@@ -365,7 +365,7 @@ Metadata backup yang dibuat/di-restore.
 | status | TEXT | CREATED / EXPORTED / VERIFIED / RESTORED / REJECTED |
 | note | TEXT | nullable |
 
-Jangan simpan password backup atau derived key. Backup envelope harus memuat parameter KDF yang tervalidasi dan authenticated encryption. File backup aktual disimpan melalui Storage Access Framework; database menyimpan metadata saja.
+Jangan simpan password backup, derived key, plaintext snapshot, atau private key. `integrity_digest` berisi SHA-256 dari keseluruhan file backup terenkripsi yang berhasil diekspor. Backup envelope memakai AES-256-GCM + Argon2id dengan parameter tetap yang ditetapkan di `docs/02-ARCHITECTURE.md`; file aktual disimpan melalui Storage Access Framework, sedangkan database hanya menyimpan metadata.
 
 ### 2.17 admin_security_state
 
