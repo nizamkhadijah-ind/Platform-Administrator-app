@@ -434,8 +434,8 @@ class PosCatalogKeyEnvelopeCryptoTest {
         assertTrue(replay is DomainResult.Success)
         val replayed = (replay as DomainResult.Success).value
         assertTrue(replayed.isIdempotentRetry)
-        assertEquals(issued.value.wireResponse, replayed.wireResponse)
-        assertEquals(issued.value.payload.sequenceNumber, replayed.payload.sequenceNumber)
+        assertEquals(issued.wireResponse, replayed.wireResponse)
+        assertEquals(issued.payload.sequenceNumber, replayed.payload.sequenceNumber)
         assertEquals(1, env.licenses.records.size)
 
         // Laundry adapter must remain DISABLED_PENDING_CONTRACT
