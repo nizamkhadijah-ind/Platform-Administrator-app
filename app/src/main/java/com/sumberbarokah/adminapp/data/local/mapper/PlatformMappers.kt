@@ -85,6 +85,7 @@ fun DeviceEntity.toDomain(): Device = Device(
     revokedAt = revokedAt,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    signingPublicKeySpkiB64 = signingPublicKeySpkiB64,
 )
 
 fun Device.toEntity(): DeviceEntity = DeviceEntity(
@@ -101,6 +102,7 @@ fun Device.toEntity(): DeviceEntity = DeviceEntity(
     revokedAt = revokedAt,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    signingPublicKeySpkiB64 = signingPublicKeySpkiB64,
 )
 
 fun DeviceBindingHistoryEntity.toDomain(): DeviceBindingHistory = DeviceBindingHistory(
