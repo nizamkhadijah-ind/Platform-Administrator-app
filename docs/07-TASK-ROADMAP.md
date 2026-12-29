@@ -269,7 +269,7 @@
 **Tes:** TC-13.
 
 ### T14 — Backup, Restore, and Administrator Recovery
-**Prasyarat:** T01–T13 lulus; format envelope, KDF, authenticated encryption, dan Root authorization telah diputuskan serta ditinjau sebelum produksi.
+**Prasyarat:** T01–T13 lulus; kontrak backup cryptography/envelope pada bagian 2.14A telah diputuskan. Library Argon2id harus diverifikasi kompatibilitasnya; Root authorization produksi tetap terhalang sampai format resmi dan Root public key tepercaya tersedia.
 **Target file:**
 - `core/backup/BackupManager.kt`
 - `core/backup/BackupEnvelope.kt`
@@ -332,7 +332,7 @@ Task dapat membangun fondasi/interface, tetapi tidak boleh mengaktifkan fungsi p
 - Provisioning trusted public key X.509 SPKI ke POS (`PosTrustedKeyProvisioningGate`), aktivasi adapter `POS_PARFUM` produksi, dan key rotation POS.
 - Root authorization certificate/protocol.
 - Kontrak QR dan signed credit evidence Laundry.
-- Parameter KDF dan format backup envelope.
+- Library Argon2id Android/JVM yang kompatibel dengan Gradle/minSdk.
 - Identitas Android Admin App (telah ditetapkan: `com.sumberbarokah.adminapp`).
 - Kebijakan produk Laundry untuk demo/grace/expiry dan batas perangkat.
 
