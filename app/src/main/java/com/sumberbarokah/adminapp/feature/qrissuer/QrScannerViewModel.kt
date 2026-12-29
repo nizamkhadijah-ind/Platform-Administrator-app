@@ -616,7 +616,7 @@ class QrScannerViewModel @Inject constructor(
 
                 val issueResult = try {
                     withContext(ioDispatcher) {
-                        issuer(rawQrString = rawQr, reauthProof = proof)
+                        issuer.issueForPosV2(rawQrString = rawQr, reauthProof = proof)
                     }
                 } finally {
                     manager.clearReauthProof()
