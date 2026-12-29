@@ -5,12 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
-import com.sumberbarokah.adminapp.core.ui.FoundationRootScreen
+import com.sumberbarokah.adminapp.app.navigation.AdminNavigationShell
+import com.sumberbarokah.adminapp.app.navigation.AppDestination
+import com.sumberbarokah.adminapp.app.navigation.MainTab
+import com.sumberbarokah.adminapp.app.navigation.MasterDataHubScreen
+import com.sumberbarokah.adminapp.app.navigation.MoreHubScreen
+import com.sumberbarokah.adminapp.app.navigation.SubscriptionsHubScreen
+import com.sumberbarokah.adminapp.app.navigation.rememberMainNavigationState
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
 import com.sumberbarokah.adminapp.feature.audit.AuditScreen
 import com.sumberbarokah.adminapp.feature.audit.AuditViewModel
@@ -41,22 +44,6 @@ import com.sumberbarokah.adminapp.feature.tenants.TenantsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
-private enum class FoundationDestination {
-    ROOT,
-    PRODUCTS,
-    TENANTS,
-    DEVICES,
-    PLANS,
-    SUBSCRIPTIONS,
-    PAYMENTS,
-    CREDITS,
-    QR_SCANNER,
-    DASHBOARD,
-    LICENSES,
-    AUDIT,
-    BACKUP,
-}
-
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
@@ -82,100 +69,128 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AdminAppTheme {
-                var destination by rememberSaveable { mutableStateOf(FoundationDestination.ROOT) }
+                val navState = rememberMainNavigationState()
+                val saveableStateHolder = rememberSaveableStateHolder()
 
                 SecurityGateHost(
                     viewModel = securityViewModel,
                 ) { onOpenSecuritySettings, onLockApp ->
-                    when (destination) {
-                        FoundationDestination.PRODUCTS -> ProductsScreen(
-                            viewModel = productsViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.TENANTS -> TenantsScreen(
-                            viewModel = tenantsViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.DEVICES -> DevicesScreen(
-                            viewModel = devicesViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.PLANS -> PlansScreen(
-                            viewModel = plansViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
-                        )
-                        FoundationDestination.SUBSCRIPTIONS -> SubscriptionsScreen(
-                            viewModel = subscriptionsViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                            onOpenPlans = { destination = FoundationDestination.PLANS },
-                        )
-                        FoundationDestination.PAYMENTS -> PaymentsScreen(
-                            viewModel = paymentsViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.CREDITS -> CreditsScreen(
-                            viewModel = creditsViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.QR_SCANNER -> QrScannerScreen(
-                            viewModel = qrScannerViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.DASHBOARD -> DashboardScreen(
-                            viewModel = dashboardViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                            onOpenLicenses = { destination = FoundationDestination.LICENSES },
-                            onOpenAudit = { destination = FoundationDestination.AUDIT },
-                            onOpenProducts = { destination = FoundationDestination.PRODUCTS },
-                            onOpenTenants = { destination = FoundationDestination.TENANTS },
-                            onOpenDevices = { destination = FoundationDestination.DEVICES },
-                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
-                            onOpenPayments = { destination = FoundationDestination.PAYMENTS },
-                            onOpenCredits = { destination = FoundationDestination.CREDITS },
-                            onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
-                        )
-                        FoundationDestination.LICENSES -> LicensesScreen(
-                            viewModel = licensesViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.AUDIT -> AuditScreen(
-                            viewModel = auditViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.BACKUP -> BackupScreen(
-                            viewModel = backupViewModel,
-                            onNavigateBack = { destination = FoundationDestination.ROOT },
-                            onLockApp = onLockApp,
-                        )
-                        FoundationDestination.ROOT -> FoundationRootScreen(
-                            appInfo = appFoundationInfo,
-                            onOpenSecuritySettings = onOpenSecuritySettings,
-                            onLockApp = onLockApp,
-                            onOpenProducts = { destination = FoundationDestination.PRODUCTS },
-                            onOpenTenants = { destination = FoundationDestination.TENANTS },
-                            onOpenDevices = { destination = FoundationDestination.DEVICES },
-                            onOpenPlans = { destination = FoundationDestination.PLANS },
-                            onOpenSubscriptions = { destination = FoundationDestination.SUBSCRIPTIONS },
-                            onOpenPayments = { destination = FoundationDestination.PAYMENTS },
-                            onOpenCredits = { destination = FoundationDestination.CREDITS },
-                            onOpenQrScanner = { destination = FoundationDestination.QR_SCANNER },
-                            onOpenDashboard = { destination = FoundationDestination.DASHBOARD },
-                            onOpenLicenses = { destination = FoundationDestination.LICENSES },
-                            onOpenAudit = { destination = FoundationDestination.AUDIT },
-                            onOpenBackup = { destination = FoundationDestination.BACKUP },
-                        )
+                    AdminNavigationShell(navState = navState) { destination ->
+                        saveableStateHolder.SaveableStateProvider(key = destination.name) {
+                            when (destination) {
+                                AppDestination.DASHBOARD -> DashboardScreen(
+                                    viewModel = dashboardViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                    showBackButton = false,
+                                    onOpenSecuritySettings = onOpenSecuritySettings,
+                                    onOpenLicenses = { navState.openSubPage(AppDestination.LICENSES) },
+                                    onOpenAudit = { navState.openSubPage(AppDestination.AUDIT) },
+                                    onOpenProducts = { navState.openSubPage(AppDestination.PRODUCTS) },
+                                    onOpenTenants = { navState.openSubPage(AppDestination.TENANTS) },
+                                    onOpenDevices = { navState.openSubPage(AppDestination.DEVICES) },
+                                    onOpenSubscriptions = { navState.openSubPage(AppDestination.SUBSCRIPTIONS) },
+                                    onOpenPayments = { navState.openSubPage(AppDestination.PAYMENTS) },
+                                    onOpenCredits = { navState.openSubPage(AppDestination.CREDITS) },
+                                    onOpenQrScanner = { navState.selectTab(MainTab.ACTIVATION) },
+                                )
+
+                                AppDestination.ACTIVATION -> QrScannerScreen(
+                                    viewModel = qrScannerViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                    showBackButton = false,
+                                )
+
+                                AppDestination.MASTER_DATA -> MasterDataHubScreen(
+                                    onOpenProducts = { navState.openSubPage(AppDestination.PRODUCTS) },
+                                    onOpenTenants = { navState.openSubPage(AppDestination.TENANTS) },
+                                    onOpenDevices = { navState.openSubPage(AppDestination.DEVICES) },
+                                    onOpenPlans = { navState.openSubPage(AppDestination.PLANS) },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.SUBSCRIPTIONS_HUB -> SubscriptionsHubScreen(
+                                    onOpenSubscriptions = { navState.openSubPage(AppDestination.SUBSCRIPTIONS) },
+                                    onOpenPayments = { navState.openSubPage(AppDestination.PAYMENTS) },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.MORE -> MoreHubScreen(
+                                    appInfo = appFoundationInfo,
+                                    expandedCategory = navState.expandedMoreCategory,
+                                    onToggleCategory = navState::toggleMoreCategory,
+                                    onOpenCredits = { navState.openSubPage(AppDestination.CREDITS) },
+                                    onOpenLicenses = { navState.openSubPage(AppDestination.LICENSES) },
+                                    onOpenAudit = { navState.openSubPage(AppDestination.AUDIT) },
+                                    onOpenBackup = { navState.openSubPage(AppDestination.BACKUP) },
+                                    onOpenSecuritySettings = onOpenSecuritySettings,
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.PRODUCTS -> ProductsScreen(
+                                    viewModel = productsViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.TENANTS -> TenantsScreen(
+                                    viewModel = tenantsViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.DEVICES -> DevicesScreen(
+                                    viewModel = devicesViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.PLANS -> PlansScreen(
+                                    viewModel = plansViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                    onOpenSubscriptions = { navState.openSubPage(AppDestination.SUBSCRIPTIONS) },
+                                )
+
+                                AppDestination.SUBSCRIPTIONS -> SubscriptionsScreen(
+                                    viewModel = subscriptionsViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                    onOpenPlans = { navState.openSubPage(AppDestination.PLANS) },
+                                )
+
+                                AppDestination.PAYMENTS -> PaymentsScreen(
+                                    viewModel = paymentsViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.CREDITS -> CreditsScreen(
+                                    viewModel = creditsViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.LICENSES -> LicensesScreen(
+                                    viewModel = licensesViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.AUDIT -> AuditScreen(
+                                    viewModel = auditViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+
+                                AppDestination.BACKUP -> BackupScreen(
+                                    viewModel = backupViewModel,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                )
+                            }
+                        }
                     }
                 }
             }

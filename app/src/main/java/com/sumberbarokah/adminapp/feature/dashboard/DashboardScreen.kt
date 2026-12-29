@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Token
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -90,6 +91,8 @@ fun DashboardScreen(
     onNavigateBack: () -> Unit,
     onLockApp: () -> Unit,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
+    onOpenSecuritySettings: (() -> Unit)? = null,
     onOpenLicenses: (() -> Unit)? = null,
     onOpenAudit: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
@@ -107,6 +110,8 @@ fun DashboardScreen(
         onLockApp = onLockApp,
         onRefresh = viewModel::refresh,
         modifier = modifier,
+        showBackButton = showBackButton,
+        onOpenSecuritySettings = onOpenSecuritySettings,
         onOpenLicenses = onOpenLicenses,
         onOpenAudit = onOpenAudit,
         onOpenProducts = onOpenProducts,
@@ -127,6 +132,8 @@ fun DashboardScreenContent(
     onLockApp: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
+    onOpenSecuritySettings: (() -> Unit)? = null,
     onOpenLicenses: (() -> Unit)? = null,
     onOpenAudit: (() -> Unit)? = null,
     onOpenProducts: (() -> Unit)? = null,
@@ -155,14 +162,16 @@ fun DashboardScreenContent(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("dashboard_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(id = R.string.cd_dashboard_back),
-                        )
+                    if (showBackButton) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("dashboard_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(id = R.string.cd_dashboard_back),
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -174,6 +183,17 @@ fun DashboardScreenContent(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = stringResource(id = R.string.cd_dashboard_refresh),
                         )
+                    }
+                    if (onOpenSecuritySettings != null) {
+                        IconButton(
+                            onClick = onOpenSecuritySettings,
+                            modifier = Modifier.testTag("dashboard_security_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = stringResource(id = R.string.cd_open_security_settings),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onLockApp,

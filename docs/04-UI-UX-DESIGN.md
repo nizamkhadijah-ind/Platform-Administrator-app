@@ -76,24 +76,23 @@ Kontras teks harus memenuhi keterbacaan. Status tidak boleh dibedakan dengan war
 
 ## 3. Navigasi Utama
 
-Navigation rail (tablet) / bottom navigation (ponsel) untuk area inti:
-1. Ringkasan
-2. Produk
-3. Tenant
-4. QR Issuer
-5. Lainnya
+Navigation rail (tablet `>= 840.dp`) / bottom navigation bar (ponsel) dengan urutan wajib 5 menu utama:
+1. Dashboard — Dashboard Ringkasan Lokal (halaman pertama saat aplikasi dibuka)
+2. Aktivasi — Scan QR Request (mempertahankan seluruh alur pemindaian & verifikasi QR)
+3. Data Induk:
+   - Product Registry
+   - Tenant Registry
+   - Device Registry
+   - Kelola Paket (Plans)
+4. Langganan:
+   - Kelola Subscription
+   - Pembayaran Manual & Alokasi (verifikasi administrator tetap terpisah dari aktivasi subscription)
+5. Lainnya (dua kategori expandable/collapsible, maksimal satu terbuka sekaligus):
+   - **Operasional Mitra**: Kredit Mitra Parfum (FEFO)
+   - **Keamanan & Pemeliharaan**: Manajemen Lisensi, Audit Log (Read-Only), Backup & Recovery
+   - Akses Pengaturan Keamanan & Kunci Aplikasi tersedia melalui ikon aksi di top bar (`Dashboard` dan `Lainnya`).
 
-Menu "Lainnya":
-- Perangkat
-- Paket & Langganan
-- Pembayaran
-- Lisensi
-- Kredit Mitra (hanya bila ada produk dengan model kredit)
-- Audit
-- Backup & Recovery
-- Pengaturan keamanan
-
-Jangan menaruh seluruh modul sebagai tab bawah. Menu yang tidak relevan dapat disembunyikan, tetapi data histori tidak dihapus.
+Halaman detail/sub-modul menyembunyikan navigasi bawah/rail agar tidak berkonflik dengan pola `TopAppBar` + navigasi kembali. Tidak ada menu ganda, dan perpindahan tab mempertahankan riwayat back stack serta formulir yang belum disimpan.
 
 ## 4. Peta Layar dan Wireframe Teks
 

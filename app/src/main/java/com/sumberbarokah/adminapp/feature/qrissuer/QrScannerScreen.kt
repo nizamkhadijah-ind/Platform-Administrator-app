@@ -136,6 +136,7 @@ fun QrScannerScreen(
     onNavigateBack: () -> Unit,
     onLockApp: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    showBackButton: Boolean = true,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -194,14 +195,16 @@ fun QrScannerScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("qr_scanner_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(id = R.string.cd_navigate_back),
-                        )
+                    if (showBackButton) {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("qr_scanner_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(id = R.string.cd_navigate_back),
+                            )
+                        }
                     }
                 },
                 actions = {
