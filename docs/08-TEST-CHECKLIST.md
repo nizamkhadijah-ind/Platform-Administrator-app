@@ -353,3 +353,21 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 - [ ] Kunci tidak pernah dikirim sebagai plaintext pada QR; envelope hanya dapat dibuka perangkat POS yang memiliki ECDH request private key terkait.
 - [ ] Key length/fingerprint/version/hash mismatch, GCM tampering, wrong-device, replay, dan expiry ditolak fail-closed.
 - [ ] Tidak ada lagi UI atau alur impor file provisioning envelope pada Administrator.
+
+
+## P2-C — Satu QR Aktivasi + Katalog
+
+- [ ] P2C-01 — Satu QR request POS v2 dipindai Admin; signature, product/tenant/device, challenge, expiry, replay, dan format divalidasi.
+- [ ] P2C-02 — Pairing code 8 digit pada POS dan Admin identik; mismatch membatalkan proses tanpa binding.
+- [ ] P2C-03 — Satu response QR Admin memuat hasil aktivasi dan envelope katalog bila entitlement valid.
+- [ ] P2C-04 — Tanpa entitlement katalog, response tidak memiliki field envelope dan aktivasi tetap dapat selesai.
+- [ ] P2C-05 — POS memverifikasi signature Admin dan seluruh claim aktivasi/envelope sebelum menerapkan hasil.
+- [ ] P2C-06 — Envelope hanya dapat dibuka oleh private ECDH request key perangkat POS yang sesuai.
+- [ ] P2C-07 — Wrong device, request/challenge mismatch, expiry, replay, pairing mismatch, signature invalid, dan sequence rollback ditolak.
+- [ ] P2C-08 — AAD/ciphertext/IV/salt/ephemeral key tampering serta fingerprint/version/hash mismatch ditolak tanpa menyimpan key.
+- [ ] P2C-09 — Tidak ada plaintext catalog_key_b64 pada QR, log, database, DataStore, SharedPreferences, file biasa, atau backup.
+- [ ] P2C-10 — Aktivasi dan penyimpanan key atomik saat katalog diwajibkan; kegagalan unwrap tidak meninggalkan aktivasi parsial.
+- [ ] P2C-11 — Retry idempoten; tidak menggandakan durasi langganan atau sequence.
+- [ ] P2C-12 — Uji fisik lengkap: POS request → Admin scan → pairing cocok → Admin response → POS scan → katalog Premium dapat dibuka offline.
+- [ ] P2C-13 — Tanpa entitlement katalog tidak ada scan/konfirmasi katalog tambahan.
+- [ ] P2C-14 — Laundry tidak dapat memakai adapter POS dan tetap pending.
