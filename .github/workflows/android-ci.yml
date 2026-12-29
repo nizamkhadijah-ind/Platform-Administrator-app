@@ -31,7 +31,118 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug and Run Unit Tests
-        run: ./gradlew assembleDebug testDebugUnitTest
+        id: build-and-unit-test
+        run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
+
+      - name: Print Unit Test Failure Diagnostics
+        if: failure() && steps.build-and-unit-test.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          xml_dir = "app/build/test-results/testDebugUnitTest"
+          html_dir = "app/build/reports/tests/testDebugUnitTest"
+          print(f"XML dir exists: {os.path.isdir(xml_dir)}")
+          print(f"HTML dir exists: {os.path.isdir(html_dir)}")
+
+          xml_files = sorted(glob.glob(os.path.join(xml_dir, "TEST-*.xml")))
+          print(f"XML report files: {len(xml_files)}")
+          if not xml_files:
+              raise SystemExit(0)
+
+          total_tests = 0
+          total_failures = 0
+          total_errors = 0
+          total_skipped = 0
+          failures = []
+
+          for path in xml_files:
+              root = ET.parse(path).getroot()
+              total_tests += int(root.attrib.get("tests", 0))
+              total_failures += int(root.attrib.get("failures", 0))
+              total_errors += int(root.attrib.get("errors", 0))
+              total_skipped += int(root.attrib.get("skipped", 0))
+              for tc in root.findall("testcase"):
+                  for tag in ("failure", "error"):
+                      for node in tc.findall(tag):
+                          body = (node.text or "").strip()
+                          failures.append({
+                              "classname": tc.attrib.get("classname", ""),
+                              "name": tc.attrib.get("name", ""),
+                              "tag": tag,
+                              "type": node.attrib.get("type", ""),
+                              "message": node.attrib.get("message", ""),
+                              "body": body,
+                          })
+
+          print(
+              f"SUMMARY: suites={len(xml_files)} tests={total_tests} "
+              f"failures={total_failures} errors={total_errors} skipped={total_skipped}"
+          )
+          print(f"TOTAL FAILED/ERROR CASES: {len(failures)}")
+
+          seen_traces = {}
+          for idx, item in enumerate(failures, start=1):
+              lines = item["body"].splitlines()
+              cause_lines = [
+                  ln.strip() for ln in lines
+                  if ln.lstrip().startswith(("Caused by:", "Suppressed:"))
+              ]
+              deepest = cause_lines[-1] if cause_lines else (item["message"] or (lines[0] if lines else "N/A"))
+              print(f"\n[{idx}] {item['classname']} :: {item['name']} ({item['tag']})")
+              print(f"    type: {item['type']}")
+              print(f"    message: {item['message']}")
+              print(f"    deepest: {deepest}")
+
+              trace_key = (item["type"], item["message"], tuple(cause_lines))
+              if trace_key not in seen_traces:
+                  seen_traces[trace_key] = idx
+                  print("    --- cause chain / stacktrace ---")
+                  for ln in lines:
+                      if (
+                          ln.lstrip().startswith(("Caused by:", "Suppressed:"))
+                          or "Exception" in ln
+                          or "Error" in ln
+                          or "MavenArtifactFetcher" in ln
+                      ):
+                          print(f"    {ln}")
+                  print("    --- first 20 lines of full trace ---")
+                  for ln in lines[:20]:
+                      print(f"    {ln}")
+              else:
+                  print(f"    (same cause chain as [{seen_traces[trace_key]}])")
+
+          # Print stderr snippets from suites that failed and emitted stderr
+          printed_stderr = False
+          for path in xml_files:
+              root = ET.parse(path).getroot()
+              if int(root.attrib.get("failures", 0)) == 0 and int(root.attrib.get("errors", 0)) == 0:
+                  continue
+              suite_err = (root.findtext("system-err") or "").strip()
+              if suite_err:
+                  if not printed_stderr:
+                      print("\n=== SUITE SYSTEM-ERR (FAILED SUITES) ===")
+                      printed_stderr = True
+                  print(f"\n--- {root.attrib.get('name', path)} ---")
+                  err_lines = suite_err.splitlines()
+                  for ln in err_lines[:80]:
+                      print(ln)
+                  if len(err_lines) > 80:
+                      print(f"... ({len(err_lines) - 80} more lines; see uploaded XML/HTML artifacts)")
+          PY
+
+      - name: Upload Unit Test Reports on Failure
+        if: failure() && steps.build-and-unit-test.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Enable KVM group permissions
         run: |
