@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -31,7 +33,11 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.intrinsics.startCoroutineUninterceptedOrReturn
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /**
  * Elemen CoroutineContext yang mengizinkan transaksi verifikasi/audit akhir
@@ -50,9 +56,22 @@ interface RestoreFailureHook {
     fun onBeforeSwap() {}
     fun onBeforeReopen() {}
     fun onBeforeAudit() {}
+    fun onBeforeRollback() {}
 
     companion object {
         val NONE: RestoreFailureHook = object : RestoreFailureHook {}
+    }
+}
+
+/**
+ * Hook opsional untuk memverifikasi urutan snapshot barrier pada pengujian konkurensi (T14).
+ */
+interface SnapshotHook {
+    suspend fun onBarrierAcquired() {}
+    suspend fun onBeforeCopy() {}
+
+    companion object {
+        val NONE: SnapshotHook = object : SnapshotHook {}
     }
 }
 
@@ -83,51 +102,97 @@ class DatabaseLifecycleManager internal constructor(
         },
     )
 
-    private val instanceLock = Any()
-    private val barrierMutex = Mutex()
-
-    private val _isMaintenanceMode = MutableStateFlow(false)
-    val isMaintenanceMode: StateFlow<Boolean> = _isMaintenanceMode.asStateFlow()
+    private val exclusiveMutex = Mutex()
 
     @Volatile
     private var activeDatabase: AppDatabase = databaseFactory()
 
+    private val gate = DatabaseAccessGate(activeDatabase)
+
+    val isMaintenanceMode: StateFlow<Boolean>
+        get() = gate.isMaintenanceMode
+
+    @PublishedApi
+    internal val gateStateFlow: StateFlow<DatabaseGateState>
+        get() = gate.gateStateFlow
+
     private val _databaseFlow = MutableStateFlow(activeDatabase)
     val databaseFlow: StateFlow<AppDatabase> = _databaseFlow.asStateFlow()
 
-    fun currentDatabase(): AppDatabase = synchronized(instanceLock) { activeDatabase }
+    /**
+     * Mengembalikan instance database terakhir untuk keperluan internal/teardown.
+     * Untuk akses terproteksi dari DI gunakan [requireOpenDatabase] atau DAO proxy.
+     */
+    fun currentDatabase(): AppDatabase = activeDatabase
+
+    /**
+     * Mengembalikan instance database aktif hanya ketika gate dalam kondisi terbuka (`Open`).
+     * Melempar [MaintenanceModeActiveException] saat maintenance/fail-closed atau
+     * [DatabaseBarrierActiveException] saat snapshot barrier aktif.
+     */
+    fun requireOpenDatabase(): AppDatabase = gate.requireOpenDatabase()
+
+    internal fun activeOperationCount(): Int = gate.activeOperationCount()
+
+    internal fun isLockedFailed(): Boolean = gate.isLockedFailed()
 
     /**
      * Memastikan akses transaksi normal diblokir selama maintenance mode dan
-     * tersinkronisasi dengan snapshot barrier.
+     * tersinkronisasi penuh dengan snapshot barrier.
      */
     suspend fun <T> runWithTransactionBarrier(
         isMaintenanceAllowed: Boolean,
         block: suspend (AppDatabase) -> T,
     ): T {
-        if (isMaintenanceAllowed) {
-            return block(currentDatabase())
-        }
-        if (_isMaintenanceMode.value) {
-            throw MaintenanceModeActiveException()
-        }
-        return barrierMutex.withLock {
-            if (_isMaintenanceMode.value) {
-                throw MaintenanceModeActiveException()
+        val verifiedRestore = coroutineContext[VerifiedRestoreDatabaseContext.Key]
+        if (isMaintenanceAllowed && verifiedRestore != null && verifiedRestore.owner === this) {
+            return withContext(ActiveDatabaseBarrierContext(this, verifiedRestore.database)) {
+                block(verifiedRestore.database)
             }
-            block(currentDatabase())
+        }
+
+        val existingBarrier = coroutineContext[ActiveDatabaseBarrierContext.Key]
+        if (existingBarrier != null && existingBarrier.owner === this) {
+            return block(existingBarrier.database)
+        }
+
+        return runWithOperationGate(block)
+    }
+
+    @PublishedApi
+    internal suspend fun <T> runWithOperationGate(
+        block: suspend (AppDatabase) -> T,
+    ): T {
+        val db = gate.acquireShared()
+        return try {
+            withContext(ActiveDatabaseBarrierContext(this, db)) {
+                block(db)
+            }
+        } finally {
+            gate.releaseShared()
         }
     }
 
+    @PublishedApi
+    internal fun tryAcquireSyncGate(): AppDatabase = gate.tryAcquireSharedSync()
+
+    @PublishedApi
+    internal fun releaseSyncGate() = gate.releaseShared()
+
     /**
      * Snapshot barrier untuk CreateBackup:
-     * Menunggu transaksi aktif selesai, menjalankan `PRAGMA wal_checkpoint(TRUNCATE)`
-     * agar transaksi committed di WAL masuk ke file database utama, lalu menyalin snapshot konsisten.
+     * 1. Menolak/menahan operasi baru yang tidak diizinkan.
+     * 2. Menunggu seluruh operasi database aktif selesai (`activeOps == 0`).
+     * 3. Menjalankan `PRAGMA wal_checkpoint(TRUNCATE)`.
+     * 4. Memastikan checkpoint tidak busy dan seluruh frame ter-checkpoint.
+     * 5. Menyalin database utama secara konsisten.
+     * 6. Melepaskan barrier setelah snapshot selesai.
      */
     suspend fun captureConsistentSnapshot(
         snapshotTargetFile: File,
+        snapshotHook: SnapshotHook = SnapshotHook.NONE,
     ): DomainResult<Int> {
-        if (_isMaintenanceMode.value) {
+        if (gate.isMaintenanceOrLocked()) {
             return DomainResult.Failure(
                 DomainError(
                     DomainErrorCode.CONFLICT,
@@ -135,8 +200,8 @@ class DatabaseLifecycleManager internal constructor(
                 ),
             )
         }
-        return barrierMutex.withLock {
-            if (_isMaintenanceMode.value) {
+        return exclusiveMutex.withLock {
+            if (gate.isMaintenanceOrLocked()) {
                 return@withLock DomainResult.Failure(
                     DomainError(
                         DomainErrorCode.CONFLICT,
@@ -145,8 +210,17 @@ class DatabaseLifecycleManager internal constructor(
                 )
             }
             var copiedSuccessfully = false
+            var snapshotEntered = false
             try {
-                val db = currentDatabase()
+                gate.beginSnapshotExclusive()
+                snapshotEntered = true
+
+                if (gate.isMaintenanceOrLocked()) {
+                    throw MaintenanceModeActiveException()
+                }
+                snapshotHook.onBarrierAcquired()
+
+                val db = gate.lastKnownDatabase()
                 val sqliteDb = db.openHelper.writableDatabase
                 val checkpointOk = checkpointWalTruncate(sqliteDb)
                 if (!checkpointOk) {
@@ -167,6 +241,7 @@ class DatabaseLifecycleManager internal constructor(
                     )
                 }
 
+                snapshotHook.onBeforeCopy()
                 snapshotTargetFile.parentFile?.mkdirs()
                 copyFileSynced(databaseFile, snapshotTargetFile)
                 if (snapshotTargetFile.length() != databaseFile.length()) {
@@ -179,6 +254,13 @@ class DatabaseLifecycleManager internal constructor(
                 }
                 copiedSuccessfully = true
                 DomainResult.Success(AppDatabase.DATABASE_VERSION)
+            } catch (_: MaintenanceModeActiveException) {
+                DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Tidak dapat membuat backup saat mode maintenance restore sedang aktif.",
+                    ),
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
@@ -192,14 +274,17 @@ class DatabaseLifecycleManager internal constructor(
                 if (!copiedSuccessfully) {
                     BackupCrypto.secureDeleteTempFile(snapshotTargetFile)
                 }
+                if (snapshotEntered) {
+                    gate.endSnapshotExclusive(gate.lastKnownDatabase())
+                }
             }
         }
     }
 
     /**
-     * Maintenance mode + close + rollback copy + atomic swap + reopen + verify + audit.
+     * Maintenance mode + drain active ops + close + rollback copy + atomic swap + reopen + verify + audit.
      * Menjamin database aktif dipulihkan dari rollback copy jika salah satu tahap gagal,
-     * dan tidak pernah keluar dari maintenance mode dengan database tidak terverifikasi.
+     * dan tetap terkunci (fail-closed) jika rollback gagal.
      */
     suspend fun <R> runMaintenanceRestore(
         stagedDbFile: File,
@@ -212,17 +297,16 @@ class DatabaseLifecycleManager internal constructor(
                 DomainError(DomainErrorCode.BACKUP_INVALID, "File staging backup tidak valid atau kosong."),
             )
         }
-        synchronized(instanceLock) {
-            if (_isMaintenanceMode.value) {
-                return DomainResult.Failure(
-                    DomainError(DomainErrorCode.CONFLICT, "Proses restore lain sedang berjalan."),
-                )
-            }
-            _isMaintenanceMode.value = true
+        if (!gate.requestMaintenance()) {
+            return DomainResult.Failure(
+                DomainError(DomainErrorCode.CONFLICT, "Proses restore lain sedang berjalan atau database sedang terkunci."),
+            )
         }
 
         return withContext(NonCancellable) {
-            barrierMutex.withLock {
+            exclusiveMutex.withLock {
+                gate.awaitMaintenanceExclusive()
+
                 val rollbackDir = File(rollbackBaseDir, UUID.randomUUID().toString())
                 var rollbackPrepared = false
                 var candidateDb: AppDatabase? = null
@@ -277,20 +361,20 @@ class DatabaseLifecycleManager internal constructor(
                         throw IllegalStateException("Ukuran database hasil swap tidak cocok.")
                     }
 
-                    // 4. Buka ulang database dan verifikasi integrity + FK + schema
+                    // 4. Buka ulang database secara terisolasi dan verifikasi integrity + FK + schema
                     failureHook.onBeforeReopen()
                     val reopened = databaseFactory()
                     candidateDb = reopened
-                    synchronized(instanceLock) {
-                        activeDatabase = reopened
-                    }
 
                     val writable = reopened.openHelper.writableDatabase
                     verifyRestoredSqlite(writable, expectedSchemaVersion)
 
-                    // 5. Jalankan pencatatan record & audit hasil restore pada DB baru yang terverifikasi
+                    // 5. Jalankan pencatatan record & audit hasil restore pada DB kandidat terverifikasi
                     failureHook.onBeforeAudit()
-                    val postOutcome = withContext(MaintenanceRestoreTransactionContext) {
+                    val postOutcome = withContext(
+                        MaintenanceRestoreTransactionContext +
+                            VerifiedRestoreDatabaseContext(this@DatabaseLifecycleManager, reopened),
+                    ) {
                         onPostReopenVerifiedAndAudit()
                     }
                     when (postOutcome) {
@@ -298,10 +382,11 @@ class DatabaseLifecycleManager internal constructor(
                             throw RestorePostAuditException(postOutcome.error)
                         }
                         is DomainResult.Success -> {
+                            activeDatabase = reopened
                             _databaseFlow.value = reopened
                             candidateDb = null
                             deleteDirectoryRecursively(rollbackDir)
-                            _isMaintenanceMode.value = false
+                            gate.completeMaintenanceToOpen(reopened)
                             postOutcome
                         }
                     }
@@ -318,16 +403,22 @@ class DatabaseLifecycleManager internal constructor(
 
                     if (!rollbackPrepared) {
                         // Belum masuk fase swap; pastikan DB terbuka kembali bersih lalu keluar maintenance mode.
-                        val fallbackDb = runCatching {
+                        var reopenedFallback: AppDatabase? = null
+                        val fallbackDbOk = runCatching {
                             val reopened = databaseFactory()
+                            reopenedFallback = reopened
                             reopened.openHelper.writableDatabase.let { verifyIntegrityOnly(it) }
-                            synchronized(instanceLock) { activeDatabase = reopened }
-                            _databaseFlow.value = reopened
                             true
                         }.getOrDefault(false)
-                        if (fallbackDb) {
+                        if (fallbackDbOk && reopenedFallback != null) {
+                            val healthyDb = reopenedFallback!!
+                            activeDatabase = healthyDb
+                            _databaseFlow.value = healthyDb
                             deleteDirectoryRecursively(rollbackDir)
-                            _isMaintenanceMode.value = false
+                            gate.completeMaintenanceToOpen(healthyDb)
+                        } else {
+                            runCatching { reopenedFallback?.close() }
+                            gate.lockFailed()
                         }
                         return@withLock DomainResult.Failure(restoredError)
                     }
@@ -336,13 +427,15 @@ class DatabaseLifecycleManager internal constructor(
                         rollbackDir = rollbackDir,
                         walFile = File("${databaseFile.path}-wal"),
                         shmFile = File("${databaseFile.path}-shm"),
+                        failureHook = failureHook,
                     )
                     if (rollbackSucceeded) {
                         deleteDirectoryRecursively(rollbackDir)
-                        _isMaintenanceMode.value = false
+                        gate.completeMaintenanceToOpen(activeDatabase)
                         DomainResult.Failure(restoredError)
                     } else {
-                        // Rollback gagal: pertahankan rollback copy dan tetap di maintenance mode (fail-closed).
+                        // Rollback gagal: pertahankan rollback copy dan kunci akses secara permanen (fail-closed).
+                        gate.lockFailed()
                         DomainResult.Failure(
                             DomainError(
                                 code = DomainErrorCode.STORAGE_FAILURE,
@@ -359,41 +452,46 @@ class DatabaseLifecycleManager internal constructor(
         rollbackDir: File,
         walFile: File,
         shmFile: File,
-    ): Boolean = try {
-        val rollbackMain = File(rollbackDir, databaseFile.name)
-        val rollbackWal = File(rollbackDir, "${databaseFile.name}-wal")
-        val rollbackShm = File(rollbackDir, "${databaseFile.name}-shm")
+        failureHook: RestoreFailureHook,
+    ): Boolean {
+        var reopenedDb: AppDatabase? = null
+        return try {
+            failureHook.onBeforeRollback()
+            val rollbackMain = File(rollbackDir, databaseFile.name)
+            val rollbackWal = File(rollbackDir, "${databaseFile.name}-wal")
+            val rollbackShm = File(rollbackDir, "${databaseFile.name}-shm")
 
-        walFile.delete()
-        shmFile.delete()
-        if (rollbackMain.exists()) {
-            val tmp = File(databaseFile.parentFile, "${databaseFile.name}.rollback_tmp")
-            try {
-                copyFileSynced(rollbackMain, tmp)
-                atomicMoveReplace(tmp, databaseFile)
-            } finally {
-                tmp.delete()
+            walFile.delete()
+            shmFile.delete()
+            if (rollbackMain.exists()) {
+                val tmp = File(databaseFile.parentFile, "${databaseFile.name}.rollback_tmp")
+                try {
+                    copyFileSynced(rollbackMain, tmp)
+                    atomicMoveReplace(tmp, databaseFile)
+                } finally {
+                    tmp.delete()
+                }
+            } else {
+                databaseFile.delete()
             }
-        } else {
-            databaseFile.delete()
-        }
-        if (rollbackWal.exists()) {
-            copyFileSynced(rollbackWal, walFile)
-        }
-        if (rollbackShm.exists()) {
-            copyFileSynced(rollbackShm, shmFile)
-        }
+            if (rollbackWal.exists()) {
+                copyFileSynced(rollbackWal, walFile)
+            }
+            if (rollbackShm.exists()) {
+                copyFileSynced(rollbackShm, shmFile)
+            }
 
-        val restoredDb = databaseFactory()
-        val sqlite = restoredDb.openHelper.writableDatabase
-        verifyIntegrityOnly(sqlite)
-        synchronized(instanceLock) {
+            val restoredDb = databaseFactory()
+            reopenedDb = restoredDb
+            val sqlite = restoredDb.openHelper.writableDatabase
+            verifyIntegrityOnly(sqlite)
             activeDatabase = restoredDb
+            _databaseFlow.value = restoredDb
+            true
+        } catch (_: Throwable) {
+            runCatching { reopenedDb?.close() }
+            false
         }
-        _databaseFlow.value = restoredDb
-        true
-    } catch (_: Throwable) {
-        false
     }
 
     private fun verifyRestoredSqlite(
@@ -442,7 +540,15 @@ class DatabaseLifecycleManager internal constructor(
         db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
             if (!cursor.moveToFirst()) return false
             val busy = cursor.getInt(0)
-            return busy == 0
+            if (busy != 0) return false
+            if (cursor.columnCount >= 3) {
+                val logFrames = cursor.getInt(1)
+                val checkpointedFrames = cursor.getInt(2)
+                if (logFrames >= 0 && checkpointedFrames != logFrames) {
+                    return false
+                }
+            }
+            return true
         }
     }
 
@@ -494,11 +600,17 @@ class DatabaseLifecycleManager internal constructor(
         dir.delete()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     inline fun <reified T : Any> daoProxy(
         crossinline selector: (AppDatabase) -> T,
+    ): T = createDaoProxy(T::class.java) { db -> selector(db) }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @PublishedApi
+    internal fun <T : Any> createDaoProxy(
+        iface: Class<T>,
+        selector: (AppDatabase) -> T,
     ): T {
-        val iface = T::class.java
+        @Suppress("UNCHECKED_CAST")
         return Proxy.newProxyInstance(
             iface.classLoader,
             arrayOf(iface),
@@ -513,16 +625,78 @@ class DatabaseLifecycleManager internal constructor(
             }
 
             if (Flow::class.java.isAssignableFrom(method.returnType)) {
-                return@newProxyInstance databaseFlow.flatMapLatest { db ->
-                    val targetDao = selector(db)
-                    @Suppress("UNCHECKED_CAST")
-                    invokeDaoMethod(targetDao, method, args) as Flow<Any?>
+                return@newProxyInstance gateStateFlow.flatMapLatest { state ->
+                    when (state) {
+                        is DatabaseGateState.Open -> {
+                            val targetDao = selector(state.database)
+                            @Suppress("UNCHECKED_CAST")
+                            invokeDaoMethod(targetDao, method, args) as Flow<Any?>
+                        }
+                        DatabaseGateState.Maintenance -> emptyFlow()
+                        DatabaseGateState.LockedFailed -> flow {
+                            throw MaintenanceModeActiveException(
+                                "Database terkunci karena pemulihan rollback gagal.",
+                            )
+                        }
+                    }
                 }
             }
 
-            val targetDao = selector(currentDatabase())
-            invokeDaoMethod(targetDao, method, args)
+            if (isSuspendDaoCall(method, args)) {
+                @Suppress("UNCHECKED_CAST")
+                val callerCont = args!![args.lastIndex] as Continuation<Any?>
+                val callerContext = callerCont.context
+
+                // Re-entrancy aman saat sudah berada dalam barrier transaksi/operasi pada manager ini.
+                val activeBarrier = callerContext[ActiveDatabaseBarrierContext.Key]
+                if (activeBarrier != null && activeBarrier.owner === this) {
+                    val targetDao = selector(activeBarrier.database)
+                    return@newProxyInstance invokeDaoMethod(targetDao, method, args)
+                }
+
+                // Izinkan fase audit pasca-reopen mengakses DB kandidat yang sudah terverifikasi.
+                val verifiedRestore = callerContext[VerifiedRestoreDatabaseContext.Key]
+                if (verifiedRestore != null && verifiedRestore.owner === this) {
+                    val targetDao = selector(verifiedRestore.database)
+                    return@newProxyInstance invokeDaoMethod(targetDao, method, args)
+                }
+
+                val gatedBlock: suspend () -> Any? = {
+                    runWithOperationGate { db ->
+                        val targetDao = selector(db)
+                        invokeSuspendDaoTarget(targetDao, method, args)
+                    }
+                }
+                return@newProxyInstance gatedBlock.startCoroutineUninterceptedOrReturn(callerCont)
+            }
+
+            // Jalur non-blocking untuk fungsi DAO sinkron bila suatu saat ditambahkan.
+            val db = tryAcquireSyncGate()
+            return@newProxyInstance try {
+                val targetDao = selector(db)
+                invokeDaoMethod(targetDao, method, args)
+            } finally {
+                releaseSyncGate()
+            }
         } as T
+    }
+
+    private fun isSuspendDaoCall(method: Method, args: Array<Any?>?): Boolean {
+        if (args == null || args.isEmpty()) return false
+        val paramTypes = method.parameterTypes
+        if (paramTypes.isEmpty()) return false
+        return Continuation::class.java.isAssignableFrom(paramTypes[paramTypes.lastIndex]) &&
+            args[args.lastIndex] is Continuation<*>
+    }
+
+    private suspend fun invokeSuspendDaoTarget(
+        target: Any,
+        method: Method,
+        originalArgs: Array<Any?>,
+    ): Any? = suspendCoroutineUninterceptedOrReturn { cont ->
+        val callArgs = originalArgs.copyOf()
+        callArgs[callArgs.lastIndex] = cont
+        invokeDaoMethod(target, method, callArgs)
     }
 
     fun invokeDaoMethod(target: Any, method: Method, args: Array<Any?>?): Any? = try {
@@ -535,8 +709,13 @@ class DatabaseLifecycleManager internal constructor(
         throw (ite.targetException ?: ite)
     }
 
-    class MaintenanceModeActiveException :
-        IllegalStateException("Database sedang berada dalam maintenance mode restore.")
+    class MaintenanceModeActiveException(
+        message: String = "Database sedang berada dalam maintenance mode restore.",
+    ) : IllegalStateException(message)
+
+    class DatabaseBarrierActiveException(
+        message: String = "Database sedang dibekukan sementara oleh snapshot atau maintenance barrier.",
+    ) : IllegalStateException(message)
 
     private class RestorePostAuditException(val error: DomainError) :
         RuntimeException(error.message, null, false, false)

@@ -38,7 +38,7 @@ object DatabaseModule {
     @Provides
     fun provideAppDatabase(
         manager: DatabaseLifecycleManager,
-    ): AppDatabase = manager.currentDatabase()
+    ): AppDatabase = manager.requireOpenDatabase()
 
     @Provides
     @Singleton

@@ -50,6 +50,15 @@ class RoomTransactionRunner internal constructor(
         }
 
         val isRestoreContext = coroutineContext[MaintenanceRestoreTransactionContext.Key] != null
+        val manager = lifecycleManager
+        if (!isRestoreContext && manager != null && manager.isMaintenanceMode.value) {
+            return DomainResult.Failure(
+                DomainError(
+                    code = DomainErrorCode.CONFLICT,
+                    message = "Operasi ditolak karena database sedang dalam mode maintenance restore.",
+                ),
+            )
+        }
 
         return transactionMutex.withLock {
             try {
