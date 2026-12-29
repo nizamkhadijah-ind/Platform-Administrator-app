@@ -257,19 +257,25 @@ Verifikasi/tolak wajib menampilkan ringkasan, meminta alasan bila ditolak, auten
     Produk | Versi kontrak
     Tenant | Device
     Challenge | Batas waktu
+    Fingerprint kunci perangkat
+    Kode pencocokan 8 digit (monospace)
     Status validasi
     ------------------------------------------------
     Keputusan:
-    [Terbitkan QR Response] (hanya jika semua valid)
+    [Ikat Perangkat] (hanya setelah kode cocok manual)
     [Tolak Request]
 
-Setelah terbit:
+Setelah binding dan otorisasi perangkat:
+    [Terbitkan QR Response]
+    - Jika CENTRAL_CATALOG aktif: satu response v2 dengan envelope terenkripsi.
+    - Jika tidak entitled: response v1 biasa tanpa envelope/key.
     [QR Response]
     Berlaku untuk request ini
     [Selesai]
 
 States:
-- Invalid/expired/replay/binding mismatch: blokir penerbitan dan jelaskan alasan.
+- Invalid/expired/replay/binding mismatch/pairing mismatch: blokir binding dan penerbitan; tampilkan alasan yang jelas.
+- Pairing code wajib dibandingkan dengan kode di POS sebelum tombol Ikat Perangkat aktif.
 - Adapter nonaktif: tampilkan "Integrasi produk belum tersedia".
 - Signing unavailable: jangan menampilkan QR sukses.
 - Jangan menampilkan private key atau data sensitif payload.
