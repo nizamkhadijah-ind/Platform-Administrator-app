@@ -118,6 +118,7 @@ interface ProductAdapter {
     val productId: String
     val adapterKey: String
     val protocol: QrProtocol
+    val supportedProtocols: Set<QrProtocol> get() = setOf(protocol)
     val integrationStatus: IntegrationStatus
 
     fun isEnabled(): Boolean = integrationStatus == IntegrationStatus.ENABLED
@@ -175,7 +176,7 @@ class ProductAdapterRegistry(
                     field = "productId",
                 ),
             )
-        if (adapter.protocol != request.protocol) {
+        if (request.protocol !in adapter.supportedProtocols) {
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.BINDING_MISMATCH,
