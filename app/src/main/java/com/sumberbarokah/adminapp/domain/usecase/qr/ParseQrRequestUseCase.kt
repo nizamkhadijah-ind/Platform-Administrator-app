@@ -29,6 +29,7 @@ data class QrScanPreview(
     val currentSequence: Long? = null,
     val issuedAtEpochMs: Long? = null,
     val expiresAtEpochMs: Long? = null,
+    val pairingCode: String? = null,
     val adapterBoundaryNote: String,
 )
 
@@ -59,6 +60,7 @@ class ParseQrRequestUseCase(
                     currentSequence = req.currentSequence,
                     issuedAtEpochMs = req.issuedAtEpochMs,
                     expiresAtEpochMs = req.expiresAtEpochMs,
+                    pairingCode = req.pairingCode,
                     adapterBoundaryNote = buildAdapterBoundaryNote(req.canonicalProductId),
                 )
             }
@@ -79,6 +81,7 @@ class ParseQrRequestUseCase(
                     currentSequence = summary?.currentSequence,
                     issuedAtEpochMs = summary?.issuedAtEpochMs,
                     expiresAtEpochMs = summary?.expiresAtEpochMs,
+                    pairingCode = summary?.pairingCode,
                     adapterBoundaryNote = buildAdapterBoundaryNote(summary?.canonicalProductId),
                 )
             }
@@ -96,7 +99,7 @@ class ParseQrRequestUseCase(
         PlatformProductIds.LAUNDRY_MANAGEMENT ->
             "Adapter LAUNDRY_MANAGEMENT tetap DISABLED_PENDING_CONTRACT dan signing tetap nonaktif. Belum ada mutasi tenant, device, atau QR Response."
         PlatformProductIds.POS_PARFUM ->
-            "Protokol POS_PARFUM (POSQR-REQ|v1|) terdeteksi. Penerbitan QR Response POS (POSQR-RES|v1|) bersifat fail-closed dan memerlukan adapter ENABLED, trusted key X.509 SPKI, binding aktif, serta re-autentikasi PIN."
+            "Protokol POS_PARFUM terdeteksi. Request v2 harus lolos verifikasi tanda tangan perangkat dan kode pencocokan sebelum binding atau penerbitan respons."
         else ->
             "Tahap ini hanya memindai, memvalidasi, dan menampilkan pratinjau QR Request tanpa mutasi database maupun signing."
     }
