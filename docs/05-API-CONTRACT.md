@@ -592,3 +592,31 @@ Tabel `devices` menyimpan hanya public key SPKI, fingerprint, waktu binding, dan
 - Rotasi kunci memerlukan pembaruan kedua Actions secrets dan penerbitan ulang asset katalog serta APK Administrator yang cocok. Versi/hash/fingerprint tidak cocok harus ditolak fail-closed.
 - Kunci yang tertanam dapat diekstrak dari APK Administrator. Obfuscation boleh mempersulit inspeksi kasual tetapi tidak boleh disebut sebagai perlindungan kriptografis.
 - Jangan pernah mengirim kunci sebagai `catalog_key_b64` plaintext dalam QR. Tetap gunakan pembungkusan ECDH P-256 + HKDF-SHA256 + AES-256-GCM pada response v2.
+
+
+## P2-C — Satu Pertukaran Aktivasi dan Katalog (Keputusan Final)
+
+Bagian ini menggantikan provisioning katalog terpisah. Aktivasi tenant/perangkat dan entitlement katalog tetap diperiksa secara independen, tetapi hasilnya dikirim dalam satu QR Response. Tidak ada QR request katalog kedua, QR response kedua, berkas impor, atau langkah provisioning manual.
+
+Alur tunggal:
+1. POS membuat satu QR activation request v2 berisi identitas tenant/perangkat, request/challenge, stable device signing public key, ephemeral ECDH P-256 request public key, dan proof-of-possession ECDSA P-256.
+2. Admin memindai dan memvalidasi signature request, product/tenant/device, expiry, challenge, replay, serta binding.
+3. Kedua aplikasi menampilkan pairing code 8 digit sesuai kontrak P2-B; operator membandingkan. Mismatch membatalkan proses tanpa membuat binding.
+4. Admin memutuskan aktivasi akun/perangkat dan memeriksa entitlement katalog secara terpisah.
+5. Admin membuat satu signed QR Response v2. Response membawa hasil aktivasi dan encrypted catalog key envelope hanya jika entitlement katalog valid.
+6. POS memindai satu response, memverifikasi seluruh claim, menerapkan aktivasi, lalu membuka envelope katalog bila tersedia.
+
+Kontrak response:
+- Wire prefix POSQR-RES|v2|; ordered length-prefixed UTF-8; ECDSA P-256/SHA-256 DER melindungi seluruh canonical payload.
+- Claim aktivasi wajib mengikat response/request/challenge/product/tenant/device, license/plan/subscription/entitlements, timestamp, sequence, dan key_id.
+- Bila entitled, field envelope berurutan: catalog_version, catalog_asset_sha256, catalog_key_fingerprint_sha256, envelope_version, admin_ephemeral_public_key_spki_b64url, hkdf_salt_b64url, aes_gcm_iv_b64url, encrypted_catalog_key_b64url.
+- Bila tidak entitled, seluruh field envelope tidak disertakan. Aktivasi akun/perangkat tetap dapat berhasil tanpa katalog.
+- AAD canonical order: envelope_version, product_id, tenant_id, device_id, request_id, challenge_id, device_signing_key_fingerprint_sha256, catalog_version, catalog_asset_sha256.
+- Envelope: ECDH P-256 antara ephemeral Admin response key dan ephemeral POS request key; HKDF-SHA256; AES-256-GCM nonce 12 byte, tag 128 bit.
+- Kunci AES produksi tertanam hanya pada APK Administrator dan hanya dipakai sementara di memori untuk membuat envelope. Kunci tidak tertanam di APK POS.
+- POS memverifikasi signature Admin, request/challenge, expiry/replay, product/tenant/device, sequence, fingerprint perangkat, versi/hash asset, dan GCM tag sebelum menyimpan key.
+- Tolak catalog_key_b64 plaintext pada v2; tidak ada fallback plaintext. Aktivasi + key application atomik bila entitlement katalog ada; kegagalan unwrap tidak boleh meninggalkan aktivasi parsial.
+- Retry request sama idempoten; tidak menggandakan durasi langganan atau sequence.
+- Laundry tetap DISABLED_PENDING_CONTRACT.
+
+Status: target implementasi lintas repository; keberhasilan build Release bukan bukti E2E.
