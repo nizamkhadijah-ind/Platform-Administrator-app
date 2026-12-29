@@ -4,6 +4,7 @@ import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.LengthPrefixedUtf8Codec
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
+import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.security.PendingPosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
@@ -518,7 +519,7 @@ class PosQrTenantDeviceBindingUnitTest {
         },
     ) {
         val clock = QrClock { clockNowMs }
-        val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
+        val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock), PosV2QrParser(clock))
         val productRepo = InMemoryProductRepo()
         val tenantRepo = InMemoryTenantRepo()
         val deviceRepo = InMemoryDeviceRepo()
