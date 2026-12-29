@@ -338,7 +338,6 @@ class BindPosTenantAndDeviceFromQrUseCase(
                         customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
                         displayName = resolvedDisplayName,
                         validatedRequestId = parsed.requestId,
-                        signingPublicKeySpkiB64 = parsed.deviceSigningPublicKeySpkiB64,
                     ),
                 )
             ) {
@@ -363,7 +362,29 @@ class BindPosTenantAndDeviceFromQrUseCase(
                 is DomainResult.Failure -> return@runInTransaction res
             }
 
-            val boundDevice = deviceResponse.device
+            val resolvedDevice = deviceResponse.device
+            val requestedSigningKey = parsed.deviceSigningPublicKeySpkiB64
+            if (requestedSigningKey != null &&
+                resolvedDevice.signingPublicKeySpkiB64 != null &&
+                resolvedDevice.signingPublicKeySpkiB64 != requestedSigningKey
+            ) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.BINDING_MISMATCH,
+                        "Kunci identitas perangkat berbeda dari kunci yang sudah terikat. Lakukan pemindahan perangkat resmi.",
+                        "deviceSigningKey",
+                    ),
+                )
+            }
+            val boundDevice = if (requestedSigningKey != null && resolvedDevice.signingPublicKeySpkiB64 == null) {
+                val pinned = resolvedDevice.copy(signingPublicKeySpkiB64 = requestedSigningKey, updatedAt = now)
+                when (val pinResult = deviceRepository.update(pinned)) {
+                    is DomainResult.Success -> pinned
+                    is DomainResult.Failure -> return@runInTransaction pinResult
+                }
+            } else {
+                resolvedDevice
+            }
             if (boundDevice.status == DeviceStatus.SUSPENDED || boundDevice.status == DeviceStatus.REVOKED) {
                 val rejected = buildRejectedDeviceStatus(parsed, boundDevice)
                 pendingFailureAudit = rejected.auditRequest
