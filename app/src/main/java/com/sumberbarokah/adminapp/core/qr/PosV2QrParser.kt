@@ -3,10 +3,13 @@ package com.sumberbarokah.adminapp.core.qr
 import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import java.nio.charset.StandardCharsets
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
@@ -173,7 +176,16 @@ class PosV2QrParser(private val clock: QrClock) {
     private fun parseP256PublicKey(spki: ByteArray): ECPublicKey {
         val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spki)) as? ECPublicKey
             ?: throw IllegalArgumentException("Not an EC public key.")
-        require(key.params.curve.field.fieldSize == 256) { "Only P-256 keys are accepted." }
+        val expectedParams = AlgorithmParameters.getInstance("EC").run {
+            init(ECGenParameterSpec("secp256r1"))
+            getParameterSpec(ECParameterSpec::class.java)
+        }
+        require(
+            key.params.curve == expectedParams.curve &&
+                key.params.generator == expectedParams.generator &&
+                key.params.order == expectedParams.order &&
+                key.params.cofactor == expectedParams.cofactor
+        ) { "Only secp256r1 P-256 keys are accepted." }
         return key
     }
 
