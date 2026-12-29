@@ -167,6 +167,17 @@ class BindPosTenantAndDeviceFromQrUseCase(
         ) {
             return DomainResult.Failure(buildRejectedDeviceStatus(parsed, existingDevice).error)
         }
+        if (existingDevice?.signingPublicKeySpkiB64 != null &&
+            existingDevice.signingPublicKeySpkiB64 != parsed.deviceSigningPublicKeySpkiB64
+        ) {
+            return DomainResult.Failure(
+                DomainError(
+                    DomainErrorCode.BINDING_MISMATCH,
+                    "Kunci identitas perangkat tidak cocok dengan kunci yang sudah terikat.",
+                    "deviceSigningKey",
+                ),
+            )
+        }
 
         val now = qrClock.nowEpochMs()
         val quotaState = evaluateOptionalTenantQuotaState(
@@ -327,6 +338,7 @@ class BindPosTenantAndDeviceFromQrUseCase(
                         customerModel = CustomerModel.STANDARD_SUBSCRIPTION,
                         displayName = resolvedDisplayName,
                         validatedRequestId = parsed.requestId,
+                        signingPublicKeySpkiB64 = parsed.deviceSigningPublicKeySpkiB64,
                     ),
                 )
             ) {
@@ -413,14 +425,19 @@ class BindPosTenantAndDeviceFromQrUseCase(
             is QrParseOutcome.Valid -> outcome.request
         }
 
-        if (parsed.protocol != QrProtocol.POS_LEGACY_V1 ||
-            parsed.canonicalProductId != PlatformProductIds.POS_PARFUM
+        if (parsed.protocol != QrProtocol.POS_V2 ||
+            parsed.canonicalProductId != PlatformProductIds.POS_PARFUM ||
+            parsed.deviceSigningPublicKeySpkiB64.isNullOrBlank() ||
+            parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
+            parsed.requestEcdhPublicKeySpkiB64.isNullOrBlank() ||
+            parsed.pairingCode.isNullOrBlank() ||
+            parsed.requestSignature.isNullOrEmpty()
         ) {
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.ADAPTER_UNAVAILABLE,
-                    message = "Registrasi & binding QR hanya mendukung POS_PARFUM (`POSQR-REQ|v1|`). Produk ${parsed.canonicalProductId} tetap nonaktif (`DISABLED_PENDING_CONTRACT`).",
-                    field = "productId",
+                    message = "Registrasi perangkat hanya menerima QR POS v2 dengan identitas perangkat terverifikasi.",
+                    field = "deviceSigningKey",
                 ),
             )
         }
