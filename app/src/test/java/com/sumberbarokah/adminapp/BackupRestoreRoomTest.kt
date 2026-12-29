@@ -297,7 +297,7 @@ class BackupRestoreRoomTest {
                 password = "BackupPassword#2026".toCharArray(),
                 backupId = "bkp-fkbad",
                 createdAtEpochMs = clockMs,
-                schemaVersion = 1,
+                schemaVersion = 2,
                 appVersion = "0.1.0",
             )
         }
@@ -317,7 +317,7 @@ class BackupRestoreRoomTest {
                 password = "BackupPassword#2026".toCharArray(),
                 backupId = "bkp-corrupt",
                 createdAtEpochMs = clockMs,
-                schemaVersion = 1,
+                schemaVersion = 2,
                 appVersion = "0.1.0",
             )
         }
