@@ -425,14 +425,17 @@ class PosCatalogKeyEnvelopeCryptoTest {
         assertFalse(issued.licenseRecord.entitlementSnapshotJson.contains("catalogKeyB64"))
         assertFalse(issued.licenseRecord.entitlementSnapshotJson.contains("ciphertext"))
 
-        // Replay must be rejected (no re-issuance, no key leak)
+        // Idempotent retry returns the same signed envelope without extending the license or sequence.
         val replay = env.useCase.issueWithCatalogEnvelope(
             rawQrString = rawQr,
             reauthProof = proof,
             envelopeParams = params,
         )
-        assertTrue(replay is DomainResult.Failure)
-        assertEquals(DomainErrorCode.REPLAY_DETECTED, (replay as DomainResult.Failure).error.code)
+        assertTrue(replay is DomainResult.Success)
+        val replayed = (replay as DomainResult.Success).value
+        assertTrue(replayed.isIdempotentRetry)
+        assertEquals(issued.value.wireResponse, replayed.wireResponse)
+        assertEquals(issued.value.payload.sequenceNumber, replayed.payload.sequenceNumber)
         assertEquals(1, env.licenses.records.size)
 
         // Laundry adapter must remain DISABLED_PENDING_CONTRACT
