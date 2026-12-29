@@ -8,6 +8,7 @@ import com.sumberbarokah.adminapp.core.database.AppDatabaseCallback
 import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
+import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseDecodeOutcome
 import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
@@ -152,7 +153,7 @@ class PosQrBindingTransactionTest {
         database.productDao().update(posEntity.copy(integrationStatus = IntegrationStatus.ENABLED.toEntity()))
 
         val clock = QrClock { nowMs }
-        val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock))
+        val parser = MultiProductQrParser(LaundryQrParser(clock), PosLegacyQrParser(clock), PosV2QrParser(clock))
         val createOrResolveTenant = CreateOrResolveTenantFromProductRequestUseCase(productRepo, tenantRepo, auditService, txRunner, clockEpochMs = { nowMs })
         val registerOrResolveDevice = RegisterOrResolveDeviceUseCase(productRepo, tenantRepo, deviceRepo, auditService, txRunner, clockEpochMs = { nowMs })
         val bindUseCase = BindPosTenantAndDeviceFromQrUseCase(
@@ -209,17 +210,16 @@ class PosQrBindingTransactionTest {
             paymentRepository = paymentRepo,
         )
 
-        val wire1 = PosLegacyQrParser.encodeToWire(
+        val wire1 = PosV2QrAndroidTestFactory.create(
             requestId = req1,
             challengeId = challenge1,
-            issuedAtEpochMs = issuedAtMs.toString(),
-            expiresAtEpochMs = expiresAtMs.toString(),
-            productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            issuedAtEpochMs = issuedAtMs,
+            expiresAtEpochMs = expiresAtMs,
             tenantId = tenant1,
             deviceId = device1,
             deviceFingerprint = deviceFp,
             requestType = "REGISTER_TENANT",
-            currentSequence = "0",
+            currentSequence = 0L,
         )
 
         // 1. Bind baru di SQLite Room -> tenant1 dibuat dengan centralBusinessId != tenant1, device PENDING.
