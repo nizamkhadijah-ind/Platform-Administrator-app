@@ -204,9 +204,36 @@
 - [ ] Perangkat baru membuat key baru.
 - [ ] Root authorization valid diperlukan untuk aktivasi otoritas baru.
 - [ ] Root authorization palsu/expired ditolak.
-- [ ] Restore tidak membuat dua administrator aktif.
+- [ ] Pemilik mengonfirmasi perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional sebelum aktivasi perangkat baru.
+- [ ] UI menjelaskan bahwa aplikasi offline tidak dapat menjamin pencabutan teknis perangkat lama yang terputus; jangan mengklaim jaminan single-active-admin.
+- [ ] Recovery lintas perangkat ditolak jika Root public key/protokol authorization belum tersedia.
 - [ ] Histori pembayaran, lisensi, audit, device transfer, dan credit ledger tetap utuh.
 - [ ] Recovery memperbarui key lifecycle/audit; PIN lama tidak dapat membuka otoritas baru kecuali kebijakan recovery menyatakan sebaliknya.
+
+
+#### TC-14A — Keamanan Envelope dan Restore (tambahan wajib)
+- [ ] Envelope memakai AES-256-GCM dan Argon2id tepat 19 MiB / 2 iterations / parallelism 1 / output 32 byte.
+- [ ] Salt 16 byte, nonce 12 byte, authentication tag 16 byte; nonce baru untuk setiap enkripsi.
+- [ ] Header envelope seluruhnya diautentikasi sebagai AAD.
+- [ ] Magic/version/algorithm tidak dikenal, header >4 KiB, file >512 MiB, panjang tidak konsisten, integer overflow, trailing bytes, atau parameter KDF berbeda ditolak sebelum alokasi/dekripsi besar.
+- [ ] Password salah dan perubahan satu bit pada header/ciphertext/tag ditolak.
+- [ ] File terpotong, tambahan trailing bytes, dan field duplikat ditolak.
+- [ ] Snapshot database mencakup transaksi committed di WAL; tidak ada backup inkonsisten akibat menyalin main DB saja.
+- [ ] Schema/app version tidak kompatibel ditolak sebelum database aktif disentuh.
+- [ ] SQLite `integrity_check` dan `foreign_key_check` wajib sukses sebelum restore.
+- [ ] Simulasikan kegagalan pada dekripsi, validasi, maintenance mode, database close, swap, reopen, dan audit; database aktif harus tetap utuh atau dipulihkan dari rollback copy.
+- [ ] File sementara/plaintext snapshot dibersihkan pada sukses, gagal, dan cancellation.
+- [ ] Password, derived key, private key, dan plaintext backup tidak ditemukan di DB/log/backup output.
+
+#### TC-14B — Recovery Perangkat Baru dan Batas Offline
+- [ ] Perangkat baru membuat Administrator Signing Key baru di Android Keystore; private key lama tidak dianggap tersedia.
+- [ ] Recovery ditolak jika Root public key tepercaya atau protokol authorization belum tersedia.
+- [ ] Root authorization dengan signature salah, device identity berbeda, fingerprint public key berbeda, expired, authorization ID duplikat, atau replay ditolak.
+- [ ] Pemilik mengonfirmasi perangkat lama tidak digunakan lagi dan telah dinonaktifkan secara operasional sebelum aktivasi perangkat baru.
+- [ ] UI menjelaskan bahwa aplikasi offline tidak dapat mencabut perangkat lama yang sedang terputus dan tidak menjanjikan single-active-admin secara teknis.
+- [ ] Recovery tidak dapat dilewati hanya dengan password backup atau PIN lokal.
+- [ ] Restore lintas perangkat tidak dinyatakan PASS produksi selama Root authorization belum dapat diverifikasi dengan Root public key resmi.
+
 
 ### TC-15 — Final Hardening and Release Candidate (T15)
 - [ ] Semua TC-00 sampai TC-14 yang applicable lulus.
@@ -268,7 +295,8 @@
 - [ ] Otorisasi dengan Root Key offline.
 - [ ] Restore database dan histori.
 - [ ] Pastikan private key lama tidak diasumsikan tersedia.
-- [ ] Pastikan hanya otoritas baru yang diotorisasi aktif.
+- [ ] Pastikan otoritas baru hanya diaktifkan setelah perangkat lama dinyatakan tidak digunakan lagi, penonaktifan operasional dikonfirmasi, dan Root authorization diverifikasi.
+- [ ] Catat bahwa perangkat lama yang offline tidak dapat dicabut secara teknis oleh perangkat baru; jangan menjadikan klaim single-active-admin sebagai acceptance yang dapat dibuktikan secara offline.
 
 ## 4. Matriks Kondisi Perangkat dan Offline
 
