@@ -365,7 +365,7 @@ Batas implementasi: codec `POSQR-RES|v1|` (`PosQrResponseCodec`), verifikator EC
 - `request_id` UUID; `challenge_id` berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimal 600.000 ms.
 - QR Request tidak ditandatangani. Parser harus memperlakukan seluruh input sebagai untrusted dan memvalidasi batas ukuran, Base64URL ketat, UTF-8 valid, field/urutan/duplikasi, schema version, timestamp/expiry, challenge, product/tenant/device binding, replay, dan idempotency.
 - Zamira wajib menghasilkan QR bitmap dari wire string. Admin App wajib dapat memindai dan mem-parse envelope ini; adapter Laundry tetap nonaktif sampai implementasi dan test lintas aplikasi lulus.
-- QR Response Laundry wajib mengikat request/challenge, product, tenant, device, dan centralBusinessId sebagai signed claim; signature ECDSA P-256/SHA-256 diverifikasi sebelum Zamira menyimpan central_business_id atau mengubah registration status. Jangan menganggap canonicalization response selesai hanya dari kesamaan algoritme; byte canonical payload harus dikunci pada implementasi adapter kedua aplikasi.
+- QR Response Laundry mengikuti kontrak normatif [QR_RESPONSE_CONTRACT_LAUNDRY.md](./QR_RESPONSE_CONTRACT_LAUNDRY.md): envelope `SBQR-RES|v1|<base64url-JCS-claims>|<base64-standard-DER-signature>`, claims H2 schema v2, RFC 8785 JCS, ECDSA P-256/SHA-256 DER. Seluruh binding request/tenant/device/central_business_id berada di dalam objek `activation_binding` yang ikut ditandatangani.
 - Test wajib mencakup golden byte vectors, round-trip, malformed/oversized, invalid Base64URL/UTF-8, expired/future timestamp, duplicate fields, replay, tampered payload, binding mismatch, serta response signature/binding.
 
 
@@ -373,7 +373,7 @@ Batas implementasi: codec `POSQR-RES|v1|` (`PosQrResponseCodec`), verifikator EC
 - Pola identitas tenant mengikuti POS: Zamira membuat tenant UUID lokal yang stabil; Admin App menerima dan memvalidasi tenant_id tersebut, lalu membuat centralBusinessId internal terpisah.
 - Nilai centralBusinessId dipetakan kembali ke field central_business_id di Zamira; businesses.id/tenant_id lokal tidak ditimpa.
 - Saat kontrak QR Response difinalkan, QR Response wajib membawa central_business_id sebagai claim yang ikut ditandatangani, sekaligus mengembalikan tenant_id produk tanpa perubahan. Zamira hanya menyimpan central_business_id setelah signature dan seluruh binding tervalidasi.
-- Implementasi QR Request/Response Laundry belum tersedia; adapter tetap DISABLED_PENDING_CONTRACT sampai parser/generator, kontrak byte-level response, dan test lintas aplikasi diverifikasi.
+- Kontrak byte-level QR Response Laundry telah difinalkan pada `QR_RESPONSE_CONTRACT_LAUNDRY.md`; adapter tetap `DISABLED_PENDING_CONTRACT` sampai issuer/parser, signing, dan golden test lintas aplikasi benar-benar diimplementasikan dan diverifikasi.
 - Adapter Laundry berstatus DISABLED_PENDING_CONTRACT.
 - Tidak boleh menerbitkan QR, lisensi, atau merekonsiliasi konsumsi kredit melalui kontrak tebakan.
 - Integrasi dilakukan setelah Admin App selesai dibangun dan kontrak/aplikasi Laundry tersedia serta diverifikasi.
