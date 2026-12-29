@@ -561,6 +561,17 @@ Kontrak ini berlaku khusus adapter POS Parfum. Adapter Laundry tetap DISABLED_PE
 ### Penyimpanan dan migrasi
 Tabel `devices` menyimpan hanya public key SPKI, fingerprint, waktu binding, dan status trust. Private key perangkat POS tidak pernah masuk Admin App. Penambahan kolom harus memakai Room migration non-destructive dan schema export yang diperbarui.
 
+
+### Profil kriptografi normatif v2
+- Kurva kedua key agreement dan device signing: NIST P-256 / `secp256r1`; encoding public key: X.509 SubjectPublicKeyInfo DER, Base64URL tanpa padding pada wire. Signature perangkat dan Admin: ECDSA with SHA-256, DER signature, Base64URL tanpa padding.
+- Canonical request/response: format length-prefixed UTF-8 yang sama dengan codec QR yang sudah ada; urutan field wajib ditetapkan eksplisit pada codec v2. Signature tidak menjadi bagian dari byte yang ditandatangani.
+- Pairing code: hitung SHA-256 atas UTF-8 domain separator `POS-PARFUM-PAIRING-V2\n` diikuti canonical request bytes tanpa field `pairing_code` dan `request_signature_b64url`; ambil 4 byte pertama sebagai unsigned big-endian integer, modulo 100000000, lalu format tepat 8 digit dengan leading zero. Masukkan pairing_code ke request final lalu tandatangani seluruh canonical request final tanpa signature. Kedua aplikasi wajib memakai algoritma identik.
+- ECDH: POS membuat key pair request-specific P-256 di Android Keystore; Admin membuat key pair ephemeral P-256 per penerbitan. Shared secret diperoleh dari ECDH. Private key request POS dipertahankan sampai response diterapkan atau request expired, lalu dihapus.
+- HKDF: HKDF-SHA256 (RFC 5869), IKM = ECDH shared secret, salt = 32 byte acak yang dikirim di envelope, info = UTF-8 `POS-CATALOG-KEY-WRAP-V2\n` diikuti canonical context bytes; output tepat 32 byte.
+- Context/AAD canonical: field berurutan `envelope_version`, `product_id`, `tenant_id`, `device_id`, `request_id`, `challenge_id`, `device_signing_key_fingerprint_sha256`, `catalog_version`, `catalog_asset_sha256`. Byte canonical yang sama dipakai sebagai HKDF info suffix dan AES-GCM AAD.
+- AES-GCM: AES-256-GCM, nonce/IV 12 byte acak, authentication tag 128 bit disertakan pada ciphertext. Plaintext tepat 32 byte AES catalog key. Reject panjang/encoding/curve/field/order yang tidak tepat.
+- Secret sementara (shared secret, HKDF output, decrypted catalog key buffers) dibersihkan best-effort setelah dipakai; jangan log nilai, Base64, atau dump object yang memuatnya.
+
 ### Penolakan
 - Tolak key fingerprint berubah, signature perangkat invalid, pairing belum disetujui, ECDH SPKI malformed, envelope tidak lengkap, atau metadata katalog tidak cocok.
 - Jangan fallback ke plaintext v1, Debug key, atau kunci hardcoded.
