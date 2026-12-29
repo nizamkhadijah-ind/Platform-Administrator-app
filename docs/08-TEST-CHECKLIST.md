@@ -342,3 +342,14 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 - [ ] Room migration menambahkan metadata public key tanpa menghapus data device, license, payment, atau audit.
 - [ ] Pencarian repository dan hasil build memastikan tidak ada field `catalog_key_b64` plaintext pada jalur Release v2, tidak ada key di log/source/APK, dan tidak ada fallback Debug.
 - [ ] Build POS Release hanya dijalankan setelah interop test kedua repo lulus dan secret produksi dipasang secara aman.
+
+## P2-A — Bootstrap Kunci Katalog Administrator
+
+- [ ] Admin menghasilkan provisioning ECDH P-256 key pair non-exportable; public SPKI dan fingerprint dapat diekspor.
+- [ ] Provisioning envelope untuk fingerprint Admin yang benar berhasil diimpor.
+- [ ] Envelope untuk fingerprint Admin lain ditolak.
+- [ ] Altered ciphertext/tag, IV, salt, ephemeral public key, AAD, catalog version, asset hash, atau envelope version ditolak.
+- [ ] Catalog key tersimpan hanya dalam ciphertext lokal dengan kunci proteksi Android Keystore; plaintext tidak ditemukan di database, DataStore, SharedPreferences, file, backup, atau log.
+- [ ] Import gagal tidak mengganti key aktif dan tidak merusak konfigurasi katalog sebelumnya.
+- [ ] Proses penerbitan QR dapat membaca key sementara dan membersihkan buffer; tidak ada key di audit/log.
+- [ ] Tidak ada secret katalog produksi pada repository atau APK Administrator.
