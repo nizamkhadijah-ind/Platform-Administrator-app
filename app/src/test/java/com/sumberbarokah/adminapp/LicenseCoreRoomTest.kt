@@ -420,6 +420,97 @@ class LicenseCoreRoomTest {
         assertEquals(DomainErrorCode.CONFLICT, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 0L), proof())).errorOrNull()?.code)
     }
 
+    @Test
+    fun roomIdempotentRetryAfterQrExpiry_succeedsForExactMatch_andRejectsUnissuedExpiredReplayOrBlockedStatuses() = runTest {
+        val pos = database.productDao().getByProductId(PlatformProductIds.POS_PARFUM)!!
+        database.productDao().update(pos.copy(integrationStatus = IntegrationStatus.ENABLED, currentContractVersion = "v1"))
+
+        val core = buildCore(auditRepo)
+        val issuedWire = posWire(reqId1, chal1, 0L)
+        val first = (core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof())) as DomainResult.Success).value
+        val auditCountAfterFirst = database.auditEventDao().count()
+        val firstResponseDigest = PosQrSignatureVerifier.sha256Hex(first.wireResponse.toByteArray(Charsets.UTF_8))
+
+        // Majukan jam melewati expiry QR.
+        nowOffsetMs = (expiresAtMs - baseNowMs) + 60_000L
+
+        // A. Retry identik setelah expiry -> sukses dengan response, signature, sequence, licenseId, digest identik.
+        val readyRetry = core.assessReadiness(issuedWire)
+        assertTrue(readyRetry is DomainResult.Success)
+        assertTrue((readyRetry as DomainResult.Success).value.isIdempotentRetry)
+        assertEquals(first.licenseRecord.licenseSequence, readyRetry.value.nextSequence)
+
+        val retry = (core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof())) as DomainResult.Success).value
+        assertTrue(retry.isIdempotentRetry)
+        assertEquals(first.wireResponse, retry.wireResponse)
+        assertEquals(first.signatureBase64Url, retry.signatureBase64Url)
+        assertEquals(first.licenseRecord.licenseSequence, retry.licenseRecord.licenseSequence)
+        assertEquals(first.licenseRecord.licenseId, retry.licenseRecord.licenseId)
+        assertEquals(
+            firstResponseDigest,
+            PosQrSignatureVerifier.sha256Hex(retry.wireResponse.toByteArray(Charsets.UTF_8)),
+        )
+        assertEquals(first.issuanceRequest.responseDigest, retry.issuanceRequest.responseDigest)
+        assertEquals(1, database.licenseRecordDao().count())
+        assertEquals(1, database.issuanceRequestDao().count())
+        assertEquals(auditCountAfterFirst, database.auditEventDao().count())
+
+        // B. Request expired yang belum pernah diterbitkan -> ditolak REQUEST_EXPIRED tanpa perubahan DB.
+        val unissuedExpiredWire = posWire(reqId2, chal2, 0L)
+        assertEquals(DomainErrorCode.REQUEST_EXPIRED, core.assessReadiness(unissuedExpiredWire).errorOrNull()?.code)
+        assertEquals(
+            DomainErrorCode.REQUEST_EXPIRED,
+            core.issueFromQr(LicenseIssuanceCommand(unissuedExpiredWire, proof())).errorOrNull()?.code,
+        )
+        assertEquals(1, database.licenseRecordDao().count())
+        assertEquals(1, database.issuanceRequestDao().count())
+        assertEquals(auditCountAfterFirst, database.auditEventDao().count())
+
+        // C. Request ID sama tetapi requestDigest berbeda -> REPLAY_DETECTED.
+        assertEquals(DomainErrorCode.REPLAY_DETECTED, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal1, 5L), proof())).errorOrNull()?.code)
+
+        // D. Request ID sama tetapi challengeDigest berbeda -> REPLAY_DETECTED.
+        assertEquals(DomainErrorCode.REPLAY_DETECTED, core.issueFromQr(LicenseIssuanceCommand(posWire(reqId1, chal2, 0L), proof())).errorOrNull()?.code)
+
+        // E. Request ID sama tetapi tenant_id atau device_id berbeda -> REPLAY_DETECTED.
+        val otherTenantWire = PosLegacyQrParser.encodeToWire(
+            requestId = reqId1,
+            challengeId = chal1,
+            issuedAtEpochMs = issuedAtMs.toString(),
+            expiresAtEpochMs = expiresAtMs.toString(),
+            productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            tenantId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+            deviceId = posDeviceId,
+            deviceFingerprint = deviceFp,
+            requestType = "LICENSE_REFRESH",
+            currentSequence = "0",
+        )
+        val otherDeviceWire = PosLegacyQrParser.encodeToWire(
+            requestId = reqId1,
+            challengeId = chal1,
+            issuedAtEpochMs = issuedAtMs.toString(),
+            expiresAtEpochMs = expiresAtMs.toString(),
+            productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            tenantId = posTenantId,
+            deviceId = "pos-room-dev-other",
+            deviceFingerprint = deviceFp,
+            requestType = "LICENSE_REFRESH",
+            currentSequence = "0",
+        )
+        assertEquals(DomainErrorCode.REPLAY_DETECTED, core.issueFromQr(LicenseIssuanceCommand(otherTenantWire, proof())).errorOrNull()?.code)
+        assertEquals(DomainErrorCode.REPLAY_DETECTED, core.issueFromQr(LicenseIssuanceCommand(otherDeviceWire, proof())).errorOrNull()?.code)
+
+        // F. Lisensi SUSPENDED / REVOKED / SUPERSEDED tidak boleh dipulihkan melalui retry setelah expiry.
+        for (blocked in listOf(LicenseStatus.SUSPENDED, LicenseStatus.REVOKED, LicenseStatus.SUPERSEDED)) {
+            assertTrue(licenseRepo.updateLicenseStatus(first.licenseRecord.id, blocked) is DomainResult.Success)
+            assertEquals(DomainErrorCode.CONFLICT, core.assessReadiness(issuedWire).errorOrNull()?.code)
+            assertEquals(DomainErrorCode.CONFLICT, core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof())).errorOrNull()?.code)
+        }
+        assertEquals(1, database.licenseRecordDao().count())
+        assertEquals(1, database.issuanceRequestDao().count())
+        assertEquals(auditCountAfterFirst, database.auditEventDao().count())
+    }
+
     private fun buildCore(
         auditRepository: AuditRepository,
         includePaymentRepo: Boolean = true,

@@ -3,11 +3,14 @@ package com.sumberbarokah.adminapp.domain.service
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.ParsedQrRequest
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
+import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
 import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.QrParseOutcome
+import com.sumberbarokah.adminapp.core.qr.QrProtocol
+import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
 import com.sumberbarokah.adminapp.core.qr.adapter.AdapterIssuanceContext
 import com.sumberbarokah.adminapp.core.qr.adapter.AdapterReconstructedWireResponse
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapter
@@ -149,11 +152,6 @@ class LicenseCore(
             is DomainResult.Failure -> return resolved
         }
 
-        val now = qrClock.nowEpochMs()
-        if (now >= parsed.expiresAtEpochMs) {
-            return failure(DomainErrorCode.REQUEST_EXPIRED, "QR Request telah kedaluwarsa.")
-        }
-
         val existingCheck = when (
             val res = resolveExistingIssuanceOrCheckChallenge(adapter = adapter, parsed = parsed)
         ) {
@@ -187,6 +185,11 @@ class LicenseCore(
                     signingKeyId = existingCheck.licenseRecord.keyId,
                 ),
             )
+        }
+
+        val now = qrClock.nowEpochMs()
+        if (now >= parsed.expiresAtEpochMs) {
+            return failure(DomainErrorCode.REQUEST_EXPIRED, "QR Request telah kedaluwarsa.")
         }
 
         val context = when (
@@ -234,13 +237,19 @@ class LicenseCore(
      * Kegagalan apa pun me-rollback seluruh mutasi DB dan tidak mengembalikan response sukses.
      */
     suspend fun issueFromQr(command: LicenseIssuanceCommand): DomainResult<LicenseIssuanceResult> {
-        val (parsed, adapter) = when (val resolved = parseAndResolveAdapter(command.rawQrString)) {
+        val (parsed, adapter, wasExpiredAtParse) = when (val resolved = parseAndResolveAdapter(command.rawQrString)) {
             is DomainResult.Success -> resolved.value
             is DomainResult.Failure -> return resolved
         }
 
         val reauthNow = reauthClockEpochMs()
         if (command.reauthProof == null || !command.reauthProof.isValidAt(reauthNow)) {
+            if (wasExpiredAtParse) {
+                return failure(
+                    DomainErrorCode.REQUEST_EXPIRED,
+                    "QR Request telah kedaluwarsa menurut waktu administrator.",
+                )
+            }
             return failure(
                 DomainErrorCode.VALIDATION_ERROR,
                 "Autentikasi ulang PIN administrator diperlukan sebelum menerbitkan lisensi.",
@@ -249,14 +258,6 @@ class LicenseCore(
         }
 
         return transactionRunner.runInTransaction {
-            val now = qrClock.nowEpochMs()
-            if (now >= parsed.expiresAtEpochMs) {
-                return@runInTransaction failure(
-                    DomainErrorCode.REQUEST_EXPIRED,
-                    "QR Request telah kedaluwarsa menurut waktu administrator.",
-                )
-            }
-
             val existingMatch = when (
                 val res = resolveExistingIssuanceOrCheckChallenge(adapter = adapter, parsed = parsed)
             ) {
@@ -265,6 +266,14 @@ class LicenseCore(
             }
             if (existingMatch != null) {
                 return@runInTransaction buildIdempotentResult(adapter = adapter, match = existingMatch)
+            }
+
+            val now = qrClock.nowEpochMs()
+            if (now >= parsed.expiresAtEpochMs) {
+                return@runInTransaction failure(
+                    DomainErrorCode.REQUEST_EXPIRED,
+                    "QR Request telah kedaluwarsa menurut waktu administrator.",
+                )
             }
 
             val context = when (
@@ -634,22 +643,51 @@ class LicenseCore(
         )
     }
 
-    private fun parseAndResolveAdapter(rawQrString: String): DomainResult<Pair<ParsedQrRequest, ProductAdapter>> {
+    private data class ResolvedQrRequest(
+        val parsed: ParsedQrRequest,
+        val adapter: ProductAdapter,
+        val wasExpiredAtParse: Boolean,
+    )
+
+    private fun parseAndResolveAdapter(rawQrString: String): DomainResult<ResolvedQrRequest> {
+        var wasExpiredAtParse = false
         val parsed = when (val outcome = multiProductQrParser.parse(rawQrString)) {
-            is QrParseOutcome.Invalid -> return DomainResult.Failure(
-                DomainError(
-                    code = outcome.errorCode,
-                    message = outcome.message,
-                ),
-            )
+            is QrParseOutcome.Invalid -> {
+                val reparsedExpiredPos = if (
+                    outcome.status == QrValidationStatus.EXPIRED &&
+                    outcome.errorCode == DomainErrorCode.REQUEST_EXPIRED &&
+                    outcome.safeSummary?.protocol == QrProtocol.POS_LEGACY_V1
+                ) {
+                    parseExpiredPosStructurally(rawQrString)
+                } else {
+                    null
+                }
+                if (reparsedExpiredPos != null) {
+                    wasExpiredAtParse = true
+                    reparsedExpiredPos
+                } else {
+                    return DomainResult.Failure(
+                        DomainError(
+                            code = outcome.errorCode,
+                            message = outcome.message,
+                        ),
+                    )
+                }
+            }
             is QrParseOutcome.Valid -> outcome.request
         }
         val adapter = when (val resolved = productAdapterRegistry.resolveForRequest(parsed)) {
             is DomainResult.Success -> resolved.value
             is DomainResult.Failure -> return resolved
         }
-        return DomainResult.Success(parsed to adapter)
+        return DomainResult.Success(ResolvedQrRequest(parsed, adapter, wasExpiredAtParse))
     }
+
+    private fun parseExpiredPosStructurally(rawQrString: String): ParsedQrRequest? =
+        when (val reparsed = PosLegacyQrParser(QrClock { Long.MIN_VALUE }).parse(rawQrString)) {
+            is QrParseOutcome.Valid -> reparsed.request
+            is QrParseOutcome.Invalid -> null
+        }
 
     private suspend fun loadVerifiedContext(
         parsed: ParsedQrRequest,

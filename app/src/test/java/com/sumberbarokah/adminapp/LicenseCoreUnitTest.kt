@@ -542,6 +542,150 @@ class LicenseCoreUnitTest {
     }
 
     @Test
+    fun idempotentRetryAfterQrExpiry_succeedsForExactMatch_andRejectsUnissuedExpiredReplayOrBlockedStatuses() = runBlocking {
+        val env = CoreTestEnv()
+        env.seedFixture()
+
+        val issuedWire = posWire(requestId = reqId1, challengeId = chal1, seq = 1L, expMs = expiresAtMs)
+        val firstRes = env.core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof(nowMs)))
+        assertTrue(firstRes is DomainResult.Success)
+        val first = (firstRes as DomainResult.Success).value
+        val auditCountAfterFirst = env.auditRepo.events.size
+        val firstResponseDigest = PosQrSignatureVerifier.sha256Hex(first.wireResponse.toByteArray(Charsets.UTF_8))
+
+        // Majukan waktu melewati expiry QR (dan juga mutasi state eligibility agar issuance baru pasti gagal).
+        env.clockOffsetMs = (expiresAtMs - nowMs) + 60_000L
+        val afterExpiryNow = nowMs + env.clockOffsetMs
+
+        // A. Retry identik setelah QR expired -> assessReadiness & issueFromQr tetap sukses dengan hasil identik.
+        val readinessRetry = env.core.assessReadiness(issuedWire)
+        assertTrue(readinessRetry is DomainResult.Success)
+        val readiness = (readinessRetry as DomainResult.Success).value
+        assertTrue(readiness.isIdempotentRetry)
+        assertEquals(first.licenseRecord.licenseSequence, readiness.nextSequence)
+        assertEquals(first.licenseRecord.keyId, readiness.signingKeyId)
+
+        val retryRes = env.core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof(afterExpiryNow)))
+        assertTrue(retryRes is DomainResult.Success)
+        val retry = (retryRes as DomainResult.Success).value
+        assertTrue(retry.isIdempotentRetry)
+        assertEquals(first.wireResponse, retry.wireResponse)
+        assertEquals(first.signatureBase64Url, retry.signatureBase64Url)
+        assertEquals(first.payload.sequenceNumber, retry.payload.sequenceNumber)
+        assertEquals(first.licenseRecord.licenseSequence, retry.licenseRecord.licenseSequence)
+        assertEquals(first.payload.licenseId, retry.payload.licenseId)
+        assertEquals(first.licenseRecord.licenseId, retry.licenseRecord.licenseId)
+        assertEquals(
+            firstResponseDigest,
+            PosQrSignatureVerifier.sha256Hex(retry.wireResponse.toByteArray(Charsets.UTF_8)),
+        )
+        assertEquals(first.issuanceRequest.responseDigest, retry.issuanceRequest.responseDigest)
+        assertNull(retry.auditEvent)
+        assertEquals(1, env.licenseRepo.licenses.size)
+        assertEquals(1, env.licenseRepo.requests.size)
+        assertEquals(auditCountAfterFirst, env.auditRepo.events.size)
+
+        // B. Request expired yang belum pernah diterbitkan -> ditolak REQUEST_EXPIRED tanpa mutasi DB/audit.
+        val unissuedExpiredWire = posWire(requestId = reqId2, challengeId = chal2, seq = 0L, expMs = expiresAtMs)
+        assertEquals(
+            DomainErrorCode.REQUEST_EXPIRED,
+            env.core.assessReadiness(unissuedExpiredWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REQUEST_EXPIRED,
+            env.core.issueFromQr(LicenseIssuanceCommand(unissuedExpiredWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+        assertEquals(1, env.licenseRepo.licenses.size)
+        assertEquals(1, env.licenseRepo.requests.size)
+        assertEquals(auditCountAfterFirst, env.auditRepo.events.size)
+
+        // C. Request ID sama tetapi requestDigest berbeda (seq berbeda) -> REPLAY_DETECTED.
+        val diffDigestWire = posWire(requestId = reqId1, challengeId = chal1, seq = 9L, expMs = expiresAtMs)
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(diffDigestWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(diffDigestWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+
+        // D. Request ID sama tetapi challengeDigest berbeda -> REPLAY_DETECTED.
+        val diffChallengeWire = posWire(requestId = reqId1, challengeId = chal2, seq = 1L, expMs = expiresAtMs)
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(diffChallengeWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(diffChallengeWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+
+        // E. Request ID sama tetapi tenant/device binding berbeda -> REPLAY_DETECTED (dan produk Laundry tetap ADAPTER_UNAVAILABLE).
+        val diffTenantWire = posWire(
+            requestId = reqId1,
+            challengeId = chal1,
+            seq = 1L,
+            tenantId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
+            expMs = expiresAtMs,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(diffTenantWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(diffTenantWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+
+        val diffDeviceWire = posWire(
+            requestId = reqId1,
+            challengeId = chal1,
+            seq = 1L,
+            deviceId = "pos-dev-other",
+            expMs = expiresAtMs,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(diffDeviceWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(diffDeviceWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+
+        // Produk berbeda pada IssuanceRequest tersimpan -> REPLAY_DETECTED.
+        val storedReqKey = "${PlatformProductIds.POS_PARFUM}|$reqId1"
+        val originalReq = env.licenseRepo.requests.getValue(storedReqKey)
+        env.licenseRepo.requests[storedReqKey] = originalReq.copy(productId = PlatformProductIds.LAUNDRY_MANAGEMENT)
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.assessReadiness(issuedWire).errorOrNull()?.code,
+        )
+        assertEquals(
+            DomainErrorCode.REPLAY_DETECTED,
+            env.core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof(afterExpiryNow))).errorOrNull()?.code,
+        )
+        env.licenseRepo.requests[storedReqKey] = originalReq
+
+        // F. Lisensi SUSPENDED, REVOKED, atau SUPERSEDED tidak boleh dipulihkan melalui retry setelah expiry.
+        for (blockedStatus in listOf(LicenseStatus.SUSPENDED, LicenseStatus.REVOKED, LicenseStatus.SUPERSEDED)) {
+            env.licenseRepo.updateLicenseStatus(first.licenseRecord.id, blockedStatus)
+            assertEquals(
+                DomainErrorCode.CONFLICT,
+                env.core.assessReadiness(issuedWire).errorOrNull()?.code,
+            )
+            assertEquals(
+                DomainErrorCode.CONFLICT,
+                env.core.issueFromQr(LicenseIssuanceCommand(issuedWire, proof(afterExpiryNow))).errorOrNull()?.code,
+            )
+        }
+        assertEquals(1, env.licenseRepo.licenses.size)
+        assertEquals(1, env.licenseRepo.requests.size)
+        assertEquals(auditCountAfterFirst, env.auditRepo.events.size)
+    }
+
+    @Test
     fun challengeReuseAcrossDifferentRequestId_isRejected_andSnapshotRemainsImmutableAfterPlanEdit() = runBlocking {
         val env = CoreTestEnv()
         env.seedFixture()
