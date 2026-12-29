@@ -35,6 +35,7 @@ android {
                 !keyPass.isNullOrBlank()
             ) {
                 storeFile = file(keystorePath)
+                storeType = "PKCS12"
                 storePassword = storePass
                 keyAlias = keyAliasValue
                 keyPassword = keyPass
