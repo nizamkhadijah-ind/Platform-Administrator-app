@@ -7,6 +7,8 @@ import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelope
 import com.sumberbarokah.adminapp.core.qr.PosCatalogMetadata
 import com.sumberbarokah.adminapp.core.qr.PosQrResponsePayload
 import com.sumberbarokah.adminapp.core.qr.QrClock
+import com.sumberbarokah.adminapp.core.qr.QrParseOutcome
+import com.sumberbarokah.adminapp.core.qr.QrProtocol
 import com.sumberbarokah.adminapp.core.qr.adapter.LaundryAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.PosParfumAdapter
 import com.sumberbarokah.adminapp.core.qr.adapter.ProductAdapterRegistry
@@ -234,6 +236,53 @@ class IssuePosQrResponseUseCase(
                 )
             }
         }
+
+    /**
+     * Jalur produksi POS v2: membentuk parameter envelope langsung dari request yang
+     * sudah diverifikasi parser. Tidak menerima kunci atau metadata katalog dari UI.
+     */
+    suspend fun issueForPosV2(
+        rawQrString: String,
+        reauthProof: ReauthenticationProof?,
+    ): DomainResult<PosQrIssuanceResult> {
+        val parsed = when (val outcome = multiProductQrParser.parse(rawQrString)) {
+            is QrParseOutcome.Invalid -> return DomainResult.Failure(
+                com.sumberbarokah.adminapp.domain.model.DomainError(
+                    code = outcome.errorCode,
+                    message = outcome.message,
+                ),
+            )
+            is QrParseOutcome.Valid -> outcome.request
+        }
+        if (parsed.protocol != QrProtocol.POS_V2 ||
+            parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
+            parsed.requestEcdhPublicKeySpkiB64.isNullOrBlank() ||
+            parsed.catalogVersion.isNullOrBlank() ||
+            parsed.catalogAssetSha256.isNullOrBlank()
+        ) {
+            return DomainResult.Failure(
+                com.sumberbarokah.adminapp.domain.model.DomainError(
+                    code = com.sumberbarokah.adminapp.domain.model.DomainErrorCode.VALIDATION_ERROR,
+                    message = "QR Request POS v2 tidak memuat metadata envelope yang lengkap.",
+                ),
+            )
+        }
+        val expectedKeyFingerprint = (catalogKeyProvider?.getMetadata() as? DomainResult.Success)
+            ?.value?.fingerprintSha256
+        val params = PosCatalogEnvelopeIssuanceParams(
+            recipientEcdhPublicKeySpkiB64Url = parsed.requestEcdhPublicKeySpkiB64,
+            deviceSigningKeyFingerprintSha256 = parsed.deviceSigningKeyFingerprintSha256,
+            catalogVersion = parsed.catalogVersion,
+            catalogAssetSha256 = parsed.catalogAssetSha256,
+            expectedCatalogKeyFingerprintSha256 = expectedKeyFingerprint,
+        )
+        return issueWithCatalogEnvelope(
+            rawQrString = rawQrString,
+            reauthProof = reauthProof,
+            envelopeParams = params,
+            catalogMetadata = null,
+        )
+    }
 
     companion object {
         const val AUDIT_ACTION_POS_QR_ISSUED = LicenseAuditActions.LICENSE_ISSUED
