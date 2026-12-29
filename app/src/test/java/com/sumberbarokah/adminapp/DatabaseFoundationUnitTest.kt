@@ -185,7 +185,7 @@ class DatabaseFoundationUnitTest {
 
     @Test
     fun databaseVersionAndMigrationRegistry_matchT01Baseline() {
-        assertEquals(1, AppDatabase.DATABASE_VERSION)
+        assertEquals(2, AppDatabase.DATABASE_VERSION)
         assertTrue(AppDatabaseMigrations.ALL_MIGRATIONS.isEmpty())
         assertEquals(1, AdminSecurityStateEntity.SINGLETON_ID)
     }
