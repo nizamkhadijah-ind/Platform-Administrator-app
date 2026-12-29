@@ -1,0 +1,29 @@
+name: Generate Production Catalog Key
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate one-time AES-256 key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/catalog-key"
+          openssl rand -base64 32 | tr -d '\n' > "$RUNNER_TEMP/catalog-key/ADMIN_CATALOG_PRODUCTION_KEY_B64.txt"
+          KEY_FILE="$RUNNER_TEMP/catalog-key/ADMIN_CATALOG_PRODUCTION_KEY_B64.txt"
+          openssl base64 -d -A -in "$KEY_FILE" | sha256sum | awk '{print $1}' > "$RUNNER_TEMP/catalog-key/EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT.txt"
+          test "$(openssl base64 -d -A -in "$KEY_FILE" | wc -c)" -eq 32
+          echo "Key generated. The key value is deliberately not printed to logs."
+          echo "Fingerprint:"
+          cat "$RUNNER_TEMP/catalog-key/EXPECTED_CATALOG_KEY_SHA256_FINGERPRINT.txt"
+      - name: Upload one-time key package
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-catalog-key-ONE-TIME
+          path: ${{ runner.temp }}/catalog-key/
+          retention-days: 1
+          if-no-files-found: error
