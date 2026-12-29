@@ -550,7 +550,7 @@ Kontrak ini berlaku khusus adapter POS Parfum. Adapter Laundry tetap DISABLED_PE
 - ECDH public key per-request wajib tercakup dalam signature perangkat. Jangan percaya public key yang hanya ditempelkan tanpa proof-of-possession.
 
 ### Penerbitan POSQR-RES v2
-- Adapter POS menerima catalog metadata dan kunci AES-256 dari sumber secret produksi server-side/secure build configuration; jangan menyimpan key di database biasa, source code, atau audit.
+- Adapter POS hanya membaca catalog AES key dari encrypted local key store yang dibuka sementara melalui Android Keystore. Key awal masuk melalui provisioning envelope hasil CI POS yang dienkripsi untuk public key provisioning Admin; Admin App tidak menerima, menyimpan, atau menanam GitHub Actions secret.
 - Buat ECDH P-256 ephemeral key pair pada proses penerbitan. Hitung shared secret terhadap request ECDH public key yang sudah tervalidasi.
 - Turunkan wrapping key melalui HKDF-SHA256 dengan salt acak dan info/context berlabel versi serta identitas product/tenant/device/request/challenge.
 - Bungkus 32-byte AES catalog key memakai AES-256-GCM dengan nonce acak 12 byte dan AAD canonical yang mengikat seluruh identitas, versi katalog, hash asset, dan device-key fingerprint.
