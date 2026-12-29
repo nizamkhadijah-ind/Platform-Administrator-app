@@ -285,7 +285,7 @@ class PosQrBindingTransactionTest {
         assertEquals(0, database.licenseRecordDao().count())
 
         // 5. Issue sukses dengan Android Keystore & Room + verifikasi ECDSA P-256 DER terhadap X.509 SPKI.
-        val issued = (trustedIssueUseCase(wire1, unlocked.reauthenticationProof) as DomainResult.Success).value
+        val issued = (trustedIssueUseCase.issueForPosV2(wire1, unlocked.reauthenticationProof) as DomainResult.Success).value
         assertEquals(1L, issued.payload.sequenceNumber)
         assertEquals(tenant1, issued.payload.tenantId)
         val decoded = PosQrResponseCodec.decodeWire(issued.wireResponse) as PosQrResponseDecodeOutcome.Valid
@@ -296,17 +296,16 @@ class PosQrBindingTransactionTest {
 
         // 6. Konflik binding lintas tenant dengan device1 yang sama -> BINDING_MISMATCH + audit FAILURE ter-commit.
         val auditBeforeConflict = database.auditEventDao().count()
-        val conflictWire = PosLegacyQrParser.encodeToWire(
+        val conflictWire = PosV2QrAndroidTestFactory.create(
             requestId = req2,
             challengeId = challenge1,
-            issuedAtEpochMs = issuedAtMs.toString(),
-            expiresAtEpochMs = expiresAtMs.toString(),
-            productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            issuedAtEpochMs = issuedAtMs,
+            expiresAtEpochMs = expiresAtMs,
             tenantId = tenant2,
             deviceId = device1,
             deviceFingerprint = deviceFp,
             requestType = "REGISTER_TENANT",
-            currentSequence = "0",
+            currentSequence = 0L,
         )
         assertEquals(DomainErrorCode.BINDING_MISMATCH, bindUseCase(BindPosTenantAndDeviceRequest(conflictWire)).errorOrNull()?.code)
         assertEquals(1, database.tenantDao().count())
@@ -335,17 +334,16 @@ class PosQrBindingTransactionTest {
         )
         val tenantCountBeforeRollback = database.tenantDao().count()
         val auditCountBeforeRollback = database.auditEventDao().count()
-        val rollbackWire = PosLegacyQrParser.encodeToWire(
+        val rollbackWire = PosV2QrAndroidTestFactory.create(
             requestId = "33333333-4444-4555-8666-777777777777",
             challengeId = challenge1,
-            issuedAtEpochMs = issuedAtMs.toString(),
-            expiresAtEpochMs = expiresAtMs.toString(),
-            productId = PosLegacyQrParser.POS_WIRE_PRODUCT_ID,
+            issuedAtEpochMs = issuedAtMs,
+            expiresAtEpochMs = expiresAtMs,
             tenantId = tenant2,
             deviceId = "pos-room-dev-99",
             deviceFingerprint = deviceFp,
             requestType = "REGISTER_TENANT",
-            currentSequence = "0",
+            currentSequence = 0L,
         )
         assertEquals(DomainErrorCode.STORAGE_FAILURE, rollbackBinder(BindPosTenantAndDeviceRequest(rollbackWire)).errorOrNull()?.code)
         assertEquals(tenantCountBeforeRollback, database.tenantDao().count())
