@@ -176,7 +176,9 @@ class PosQrBindingUiRobolectricTest {
         composeRule.onNodeWithTag("qr_pos_binding_device_id").assertTextContains(posDeviceId, substring = true)
         composeRule.onNodeWithTag("qr_pos_bind_button").performScrollTo().assertIsDisplayed()
 
-        // 2. Masukkan nama outlet opsional lalu bind tenant + device.
+        // 2. Operator wajib mencocokkan kode POS dan Admin sebelum binding.
+        composeRule.onNodeWithTag("qr_pos_pairing_confirm_checkbox").performScrollTo().performClick()
+        // Masukkan nama outlet opsional lalu bind tenant + device.
         composeRule.onNodeWithTag("qr_pos_tenant_display_name_input").performScrollTo().performTextInput("Outlet Mawar")
         composeRule.onNodeWithTag("qr_pos_bind_button").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -211,6 +213,7 @@ class PosQrBindingUiRobolectricTest {
         assertTrue(viewModel.onQrScanned(posWire()))
         composeRule.waitForIdle()
         harness.seedActiveSubscriptionForPosTenant()
+        composeRule.onNodeWithTag("qr_pos_pairing_confirm_checkbox").performScrollTo().performClick()
         composeRule.onNodeWithTag("qr_pos_bind_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
