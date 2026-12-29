@@ -513,7 +513,7 @@ Parameter tetap: Argon2id memory 19 MiB, iterations 2, parallelism 1, output 32 
 ### ValidateBackup
 Input: `sourceUri`, password sementara.
 Output: `valid`, metadata terverifikasi, status integrity, compatibility, dan token validasi sementara yang terikat pada file yang diperiksa.
-- Validasi ukuran sebelum membaca penuh; parse strict envelope; validasi magic/version/algoritma/parameter/panjang.
+- Validasi ukuran sebelum membaca penuh (maksimum 512 MiB); parse strict envelope dengan magic `SBADM-BKP`; validasi version/algoritma/parameter/panjang dan header maksimum 4 KiB.
 - Verifikasi GCM tag dan AAD sebelum mempercayai metadata.
 - Dekripsi hanya ke lokasi sementara privat.
 - Validasi schema/app compatibility, SQLite `integrity_check`, dan `foreign_key_check`.
