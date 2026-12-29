@@ -248,7 +248,8 @@ Semua fungsi inti berjalan tanpa internet. Jangan menampilkan status sinkronisas
 - Algoritma signature dan canonical serialization kompatibel POS.
 - QR schema final POS dan Laundry.
 - Root authorization certificate dan key rotation.
-- Parameter KDF dan envelope backup.
+- Library Argon2id Android/JVM yang kompatibel dengan Gradle/minSdk (harus diverifikasi sebelum implementasi).
+- Root authorization certificate/protocol dan provisioning Root public key tepercaya.
 - Batas perangkat per paket dan kebijakan perpindahan.
 - Demo/grace/expiry Laundry.
 - Pembuktian konsumsi kredit offline Laundry.
