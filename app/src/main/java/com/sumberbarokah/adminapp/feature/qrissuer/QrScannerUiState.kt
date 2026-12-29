@@ -47,6 +47,7 @@ data class QrScannerUiState(
     val preview: QrScanPreview? = null,
     val isInspectingPosBinding: Boolean = false,
     val posBindingInspection: PosQrBindingInspection? = null,
+    val pairingCodeConfirmed: Boolean = false,
     val isBindingPosEntity: Boolean = false,
     val posBindingResult: PosQrBindingResult? = null,
     val posBindingErrorCode: DomainErrorCode? = null,
