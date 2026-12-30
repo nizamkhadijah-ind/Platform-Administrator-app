@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sumberbarokah.adminapp.core.qr.OfflineQrCameraLog
 import com.sumberbarokah.adminapp.core.qr.QrCodeBitmapEncoder
+import com.sumberbarokah.adminapp.core.qr.QrDiagnosticsRecorder
+import com.sumberbarokah.adminapp.core.qr.QrDiagnosticsStore
 import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
@@ -118,6 +120,7 @@ class QrScannerViewModel @Inject constructor(
 
     private val scanInFlight = AtomicBoolean(false)
     private var pendingRawPosQrString: String? = null
+    internal var diagnosticsRecorder: QrDiagnosticsRecorder = QrDiagnosticsStore.recorder
 
     fun syncPermissionGranted(granted: Boolean) {
         _uiState.update { current ->
@@ -224,6 +227,12 @@ class QrScannerViewModel @Inject constructor(
     fun onQrScanned(rawQrString: String): Boolean {
         val currentState = _uiState.value
         if (!currentState.canAcceptCameraFrame) {
+            val reason = currentState.scanDisabledReason ?: "canAcceptCameraFrame=false"
+            diagnosticsRecorder.onViewModelReceivedQr(
+                accepted = false,
+                reason = reason,
+                payloadLength = rawQrString.length,
+            )
             OfflineQrCameraLog.w(
                 "QR_CALLBACK",
                 "ViewModel.onQrScanned rejected (canAccept=false, permission=${currentState.permissionStatus}, cameraState=${currentState.cameraState}, isProcessing=${currentState.isProcessingScan}, hasPreview=${currentState.preview != null}, payloadLength=${rawQrString.length})",
@@ -231,12 +240,22 @@ class QrScannerViewModel @Inject constructor(
             return false
         }
         if (!scanInFlight.compareAndSet(false, true)) {
+            diagnosticsRecorder.onViewModelReceivedQr(
+                accepted = false,
+                reason = "scanInFlight=true",
+                payloadLength = rawQrString.length,
+            )
             OfflineQrCameraLog.w(
                 "QR_CALLBACK",
                 "ViewModel.onQrScanned rejected (scanInFlight=true, payloadLength=${rawQrString.length})",
             )
             return false
         }
+        diagnosticsRecorder.onViewModelReceivedQr(
+            accepted = true,
+            reason = "diterima untuk parsing",
+            payloadLength = rawQrString.length,
+        )
         OfflineQrCameraLog.i(
             "QR_CALLBACK",
             "ViewModel.onQrScanned accepted (cameraState=${currentState.cameraState}, payloadLength=${rawQrString.length})",

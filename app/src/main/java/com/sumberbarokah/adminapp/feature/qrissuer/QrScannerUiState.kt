@@ -71,4 +71,17 @@ data class QrScannerUiState(
             cameraState != CameraHardwareState.UNAVAILABLE &&
             !isProcessingScan &&
             preview == null
+
+    val scanDisabledReason: String?
+        get() = when {
+            permissionStatus != CameraPermissionStatus.GRANTED ->
+                "izin kamera belum diberikan ($permissionStatus)"
+            cameraState == CameraHardwareState.UNAVAILABLE ->
+                "kamera tidak tersedia"
+            isProcessingScan ->
+                "sedang memproses QR sebelumnya"
+            preview != null ->
+                "hasil QR sedang ditampilkan"
+            else -> null
+        }
 }

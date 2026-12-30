@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -143,6 +144,15 @@ fun QrScannerScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var autoRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+
+    if (showDiagnostics) {
+        QrDiagnosticsScreen(
+            onNavigateBack = { showDiagnostics = false },
+            modifier = modifier,
+        )
+        return
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -213,6 +223,15 @@ fun QrScannerScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showDiagnostics = true },
+                        modifier = Modifier.testTag("qr_scanner_diagnostics_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.BugReport,
+                            contentDescription = stringResource(id = R.string.cd_qr_diag_open),
+                        )
+                    }
                     if (onLockApp != null) {
                         IconButton(
                             onClick = onLockApp,
@@ -252,6 +271,7 @@ fun QrScannerScreen(
                         onQrScanned = { raw -> viewModel.onQrScanned(raw) },
                         onDecodeError = viewModel::onDecodeError,
                         onDismissDecodeError = viewModel::dismissDecodeError,
+                        onOpenDiagnostics = { showDiagnostics = true },
                         modifier = Modifier
                             .weight(0.48f)
                             .fillMaxHeight(),
@@ -297,6 +317,7 @@ fun QrScannerScreen(
                         onQrScanned = { raw -> viewModel.onQrScanned(raw) },
                         onDecodeError = viewModel::onDecodeError,
                         onDismissDecodeError = viewModel::dismissDecodeError,
+                        onOpenDiagnostics = { showDiagnostics = true },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -341,6 +362,7 @@ private fun QrScannerCameraPane(
     onQrScanned: (String) -> Unit,
     onDecodeError: (String) -> Unit,
     onDismissDecodeError: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -447,6 +469,24 @@ private fun QrScannerCameraPane(
                     }
                 }
             }
+
+            OutlinedButton(
+                onClick = onOpenDiagnostics,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("qr_open_diagnostics_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.BugReport,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(id = R.string.qr_diag_open_button),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
         }
     }
 }
@@ -498,6 +538,7 @@ private fun QrLiveCameraCard(
                     onQrCodeScanned = onQrScanned,
                     onDecodeError = onDecodeError,
                     onCameraInitializing = onCameraInitializing,
+                    scanDisabledReason = uiState.scanDisabledReason,
                     modifier = Modifier.fillMaxSize(),
                 )
 

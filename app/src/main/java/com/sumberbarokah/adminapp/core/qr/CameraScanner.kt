@@ -68,11 +68,14 @@ fun OfflineQrCameraPreview(
     onDecodeError: (String) -> Unit,
     modifier: Modifier = Modifier,
     onCameraInitializing: () -> Unit = {},
+    scanDisabledReason: String? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val diagnostics = QrDiagnosticsStore.recorder
 
     val scanEnabledState = remember { AtomicBoolean(scanEnabled) }
+    val scanDisabledReasonRef = rememberUpdatedState(scanDisabledReason)
     SideEffect {
         val previous = scanEnabledState.getAndSet(scanEnabled)
         if (previous != scanEnabled) {
@@ -131,8 +134,16 @@ fun OfflineQrCameraPreview(
 
         val readinessGate = CameraPreviewReadinessGate(
             isDisposed = { disposed.get() },
-            onCameraReady = { currentOnCameraReady() },
+            onCameraReady = {
+                diagnostics.onCameraPreviewActive("Preview kamera mencapai STREAMING")
+                currentOnCameraReady()
+            },
             onCameraUnavailable = { error ->
+                diagnostics.onCameraPreviewUnavailable(
+                    stageLabel = error.stage.name,
+                    causeType = error.causeType,
+                    userMessage = error.userMessage,
+                )
                 OfflineQrCameraLog.e(
                     error.stage.name,
                     "Camera unavailable (${error.causeType}): ${error.userMessage}",
@@ -230,13 +241,19 @@ fun OfflineQrCameraPreview(
                 val scannerOptions = BarcodeScannerOptions.Builder()
                     .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
                     .build()
-                BarcodeScanning.getClient(scannerOptions)
+                BarcodeScanning.getClient(scannerOptions).also {
+                    diagnostics.updateMlKitStatus("Siap (FORMAT_QR_CODE)")
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
                 val mlKitInitialized = runCatching {
                     com.google.mlkit.common.sdkinternal.MlKitContext.getInstance()
                 }.isSuccess
+                diagnostics.onScannerInitFailure(
+                    causeType = error.javaClass.simpleName,
+                    message = "mlkitInitialized=$mlKitInitialized ${error.message.orEmpty()}",
+                )
                 OfflineQrCameraLog.e(
                     "SCANNER_INIT",
                     "ML Kit BarcodeScanning init failed (${error.javaClass.simpleName}, mlkitInitialized=$mlKitInitialized): ${error.message.orEmpty()}",
@@ -250,6 +267,7 @@ fun OfflineQrCameraPreview(
 
             if (initializedScanner != null && !disposed.get()) {
                 barcodeScanner = initializedScanner
+                diagnostics.updateCameraStatus("Inisialisasi")
                 val frameProcessor = OfflineQrFrameProcessor<InputImage>(
                     frameBusy = frameBusy,
                     isDisposed = { disposed.get() },
@@ -263,6 +281,8 @@ fun OfflineQrCameraPreview(
                             closeScannerOnceSafely()
                         }
                     },
+                    getScanDisabledReason = { scanDisabledReasonRef.value },
+                    diagnostics = diagnostics,
                 )
 
                 fun startCameraProviderAndBind() {
@@ -407,6 +427,9 @@ fun OfflineQrCameraPreview(
 
                                 boundCamera = camera
                                 val analysisInfo = imageAnalysis.resolutionInfo
+                                diagnostics.updateImageAnalysisStatus(
+                                    "Terpasang (YUV_420_888, ${analysisInfo?.resolution?.width}x${analysisInfo?.resolution?.height}, rot=${analysisInfo?.rotationDegrees}°)",
+                                )
                                 OfflineQrCameraLog.i(
                                     "BIND",
                                     "Bound camera=$boundLabel, lensFacing=${OfflineQrCameraLog.formatLensFacing(camera.cameraInfo.lensFacing)}, sensorRotation=${camera.cameraInfo.sensorRotationDegrees}, analysisResolution=${analysisInfo?.resolution?.width}x${analysisInfo?.resolution?.height}, analysisRotation=${analysisInfo?.rotationDegrees}",
@@ -490,6 +513,7 @@ fun OfflineQrCameraPreview(
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             readinessGate.dispose()
             sessionCleanup.disposeOnce()
+            diagnostics.onSessionDisposed()
             if (!frameBusy.get()) {
                 closeScannerOnceSafely()
             }
@@ -634,6 +658,8 @@ internal class OfflineQrFrameProcessor<I>(
     private val extractMedia: (ImageProxy) -> CameraFrameMedia<I>?,
     private val scanImage: (I) -> Task<List<Barcode>>,
     private val onFrameReleased: () -> Unit = {},
+    private val getScanDisabledReason: () -> String? = { null },
+    private val diagnostics: QrDiagnosticsRecorder? = null,
 ) {
     private val frameCounter = AtomicLong(0L)
     private val verboseWindowRemaining = AtomicLong(INITIAL_VERBOSE_FRAMES)
@@ -653,14 +679,39 @@ internal class OfflineQrFrameProcessor<I>(
             if (rem > 0L) rem - 1L else 0L
         } > 0L || frameSeq % PERIODIC_LOG_INTERVAL == 0L
 
+        val frameFormat = imageProxy.format
+        val frameWidth = imageProxy.width
+        val frameHeight = imageProxy.height
+        val frameRotation = imageProxy.imageInfo.rotationDegrees
+        val diagLogFrame = diagnostics?.onFrameReceived(
+            frameSeq = frameSeq,
+            format = frameFormat,
+            width = frameWidth,
+            height = frameHeight,
+            rotationDegrees = frameRotation,
+        ) ?: false
+        val effectiveLogFrame = shouldLogFrame || diagLogFrame
+
         if (shouldLogFrame) {
             OfflineQrCameraLog.d(
                 "FRAME_RECEIVED",
-                "frame=#$frameSeq, size=${imageProxy.width}x${imageProxy.height}, format=${imageProxy.format}, rotation=${imageProxy.imageInfo.rotationDegrees}, scanEnabled=$scanEnabledNow, disposed=$disposedNow, busy=${frameBusy.get()}",
+                "frame=#$frameSeq, size=${frameWidth}x${frameHeight}, format=$frameFormat, rotation=$frameRotation, scanEnabled=$scanEnabledNow, disposed=$disposedNow, busy=${frameBusy.get()}",
             )
         }
 
         if (disposedNow || !scanEnabledNow) {
+            val disabledReason = if (disposedNow) {
+                "sesi kamera sudah di-dispose"
+            } else {
+                getScanDisabledReason() ?: "scanEnabled=false"
+            }
+            diagnostics?.onScanGateState(
+                frameSeq = frameSeq,
+                scanEnabled = scanEnabledNow,
+                disabledReason = disabledReason,
+                skipped = true,
+                shouldLogFrame = effectiveLogFrame,
+            )
             if (shouldLogFrame || becameDisabled) {
                 OfflineQrCameraLog.d(
                     "SCAN_DISABLED",
@@ -668,6 +719,12 @@ internal class OfflineQrFrameProcessor<I>(
                 )
             }
             safeClose(imageProxy)
+            diagnostics?.onFrameReleased(
+                frameSeq = frameSeq,
+                reason = "scan_disabled",
+                forceLog = false,
+                shouldLogFrame = effectiveLogFrame,
+            )
             if (shouldLogFrame) {
                 OfflineQrCameraLog.d(
                     "FRAME_RELEASED",
@@ -678,7 +735,20 @@ internal class OfflineQrFrameProcessor<I>(
         }
 
         if (!frameBusy.compareAndSet(false, true)) {
+            diagnostics?.onScanGateState(
+                frameSeq = frameSeq,
+                scanEnabled = true,
+                disabledReason = "frame sebelumnya masih diproses (frame_busy)",
+                skipped = true,
+                shouldLogFrame = effectiveLogFrame,
+            )
             safeClose(imageProxy)
+            diagnostics?.onFrameReleased(
+                frameSeq = frameSeq,
+                reason = "frame_busy",
+                forceLog = false,
+                shouldLogFrame = effectiveLogFrame,
+            )
             if (shouldLogFrame) {
                 OfflineQrCameraLog.d(
                     "FRAME_RELEASED",
@@ -688,6 +758,14 @@ internal class OfflineQrFrameProcessor<I>(
             return
         }
 
+        diagnostics?.onScanGateState(
+            frameSeq = frameSeq,
+            scanEnabled = true,
+            disabledReason = null,
+            skipped = false,
+            shouldLogFrame = effectiveLogFrame,
+        )
+
         val released = AtomicBoolean(false)
         fun releaseFrameOnce(reason: String, forceLog: Boolean = false) {
             if (released.compareAndSet(false, true)) {
@@ -695,6 +773,12 @@ internal class OfflineQrFrameProcessor<I>(
                     safeClose(imageProxy)
                 } finally {
                     frameBusy.set(false)
+                    diagnostics?.onFrameReleased(
+                        frameSeq = frameSeq,
+                        reason = reason,
+                        forceLog = forceLog,
+                        shouldLogFrame = effectiveLogFrame,
+                    )
                     if (forceLog || shouldLogFrame) {
                         OfflineQrCameraLog.d(
                             "FRAME_RELEASED",
@@ -706,18 +790,31 @@ internal class OfflineQrFrameProcessor<I>(
             }
         }
 
+        var extractError: Throwable? = null
         val media = try {
             extractMedia(imageProxy)
         } catch (ce: CancellationException) {
             releaseFrameOnce(reason = "extract_cancelled", forceLog = true)
             throw ce
         } catch (error: Throwable) {
+            extractError = error
             OfflineQrCameraLog.w(
                 "FRAME_MEDIA_NULL",
                 "frame=#$frameSeq extractMedia threw ${error.javaClass.simpleName}",
             )
             null
         }
+        diagnostics?.onFrameMediaCheck(
+            frameSeq = frameSeq,
+            format = frameFormat,
+            width = frameWidth,
+            height = frameHeight,
+            rotationDegrees = frameRotation,
+            mediaAvailable = media != null,
+            conversionPath = media?.debugDescription,
+            error = extractError,
+            shouldLogFrame = effectiveLogFrame,
+        )
         if (media == null) {
             OfflineQrCameraLog.w(
                 "FRAME_MEDIA_NULL",
@@ -733,12 +830,45 @@ internal class OfflineQrFrameProcessor<I>(
                 releaseFrameOnce(reason = "disposed_before_submit", forceLog = shouldLogFrame)
                 return
             }
-            val inputImage = media.toInputImage()
+            diagnostics?.onFrameConversionStart(
+                frameSeq = frameSeq,
+                detail = media.debugDescription,
+                shouldLogFrame = effectiveLogFrame,
+            )
+            val inputImage = try {
+                media.toInputImage().also {
+                    diagnostics?.onFrameConversionSuccess(
+                        frameSeq = frameSeq,
+                        detail = media.debugDescription,
+                        shouldLogFrame = effectiveLogFrame,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                releaseFrameOnce(reason = "conversion_cancelled", forceLog = true)
+                throw ce
+            } catch (error: Throwable) {
+                diagnostics?.onFrameConversionFailure(frameSeq = frameSeq, error = error)
+                OfflineQrCameraLog.w(
+                    "FRAME_CONVERSION_FAILURE",
+                    "frame=#$frameSeq conversion failed (${error.javaClass.simpleName})",
+                )
+                releaseFrameOnce(reason = "conversion_failure", forceLog = true)
+                if (!isDisposed()) {
+                    onDecodeError(DECODE_ERROR_MESSAGE)
+                }
+                return
+            }
+
             val task = scanImage(inputImage)
+            diagnostics?.onMlKitProcessStart(
+                frameSeq = frameSeq,
+                detail = "size=${frameWidth}x${frameHeight}, rot=$frameRotation, ${media.debugDescription}",
+                shouldLogFrame = effectiveLogFrame,
+            )
             if (shouldLogFrame) {
                 OfflineQrCameraLog.d(
                     "FRAME_SUBMITTED",
-                    "frame=#$frameSeq submitted to ML Kit (size=${imageProxy.width}x${imageProxy.height}, rotation=${imageProxy.imageInfo.rotationDegrees}, ${media.debugDescription})",
+                    "frame=#$frameSeq submitted to ML Kit (size=${frameWidth}x${frameHeight}, rotation=$frameRotation, ${media.debugDescription})",
                 )
             }
             var detectedAny = false
@@ -747,34 +877,65 @@ internal class OfflineQrFrameProcessor<I>(
                 .addOnSuccessListener { barcodes ->
                     val hasResults = barcodes.isNotEmpty()
                     if (hasResults) detectedAny = true
+                    diagnostics?.onMlKitProcessSuccess(
+                        frameSeq = frameSeq,
+                        barcodeCount = barcodes.size,
+                        shouldLogFrame = effectiveLogFrame,
+                    )
                     if (hasResults || shouldLogFrame) {
                         OfflineQrCameraLog.i(
                             "MLKIT_SUCCESS",
                             "frame=#$frameSeq count=${barcodes.size}, disposed=${isDisposed()}, scanEnabled=${isScanEnabled()}",
                         )
                     }
-                    if (!isDisposed() && isScanEnabled()) {
-                        val firstRaw = extractBarcodePayload(barcodes)
-                        if (firstRaw != null) {
-                            OfflineQrCameraLog.i(
-                                "QR_CALLBACK",
-                                "frame=#$frameSeq invoking onQrCodeScanned(payloadLength=${firstRaw.length})",
-                            )
-                            onQrCodeScanned(firstRaw)
-                        } else if (hasResults) {
-                            val summary = barcodes.joinToString(prefix = "[", postfix = "]") { bc ->
-                                "fmt=${bc.format},rawEmpty=${bc.rawValue.isNullOrEmpty()},bytesEmpty=${bc.rawBytes == null || bc.rawBytes!!.isEmpty()},dispEmpty=${bc.displayValue.isNullOrEmpty()}"
-                            }
+                    val firstRaw = extractBarcodePayload(barcodes)
+                    if (firstRaw != null) {
+                        diagnostics?.onQrDetectionFound(
+                            frameSeq = frameSeq,
+                            payloadLength = firstRaw.length,
+                        )
+                    } else if (hasResults) {
+                        val summary = barcodes.joinToString(prefix = "[", postfix = "]") { bc ->
+                            "fmt=${bc.format},rawEmpty=${bc.rawValue.isNullOrEmpty()},bytesEmpty=${bc.rawBytes == null || bc.rawBytes!!.isEmpty()},dispEmpty=${bc.displayValue.isNullOrEmpty()}"
+                        }
+                        diagnostics?.onQrDetectionEmpty(
+                            frameSeq = frameSeq,
+                            reason = "non-QR atau payload kosong: $summary",
+                            shouldLogFrame = true,
+                        )
+                        if (!isDisposed() && isScanEnabled()) {
                             OfflineQrCameraLog.w(
                                 "QR_CALLBACK",
                                 "frame=#$frameSeq skipped non-QR or empty payload barcode(s): $summary",
                             )
                         }
+                    } else {
+                        diagnostics?.onQrDetectionEmpty(
+                            frameSeq = frameSeq,
+                            reason = "tidak ada QR terdeteksi (count=0)",
+                            shouldLogFrame = effectiveLogFrame,
+                        )
+                    }
+                    if (!isDisposed() && isScanEnabled() && firstRaw != null) {
+                        diagnostics?.onQrCallbackInvoked(
+                            frameSeq = frameSeq,
+                            payloadLength = firstRaw.length,
+                        )
+                        OfflineQrCameraLog.i(
+                            "QR_CALLBACK",
+                            "frame=#$frameSeq invoking onQrCodeScanned(payloadLength=${firstRaw.length})",
+                        )
+                        onQrCodeScanned(firstRaw)
                     }
                 }
                 .addOnFailureListener { error ->
                     failedAny = true
                     val mlkitErrorCode = (error as? MlKitException)?.errorCode
+                    diagnostics?.onMlKitProcessFailure(
+                        frameSeq = frameSeq,
+                        error = error,
+                        reason = "ML Kit gagal memproses frame (mlkitErrorCode=$mlkitErrorCode)",
+                    )
                     OfflineQrCameraLog.w(
                         "MLKIT_FAILURE",
                         "frame=#$frameSeq type=${error.javaClass.simpleName}, mlkitErrorCode=$mlkitErrorCode, disposed=${isDisposed()}",
@@ -785,6 +946,11 @@ internal class OfflineQrFrameProcessor<I>(
                 }
                 .addOnCanceledListener {
                     failedAny = true
+                    diagnostics?.onMlKitProcessFailure(
+                        frameSeq = frameSeq,
+                        error = null,
+                        reason = "Task ML Kit dibatalkan (TaskCanceled)",
+                    )
                     OfflineQrCameraLog.w(
                         "MLKIT_FAILURE",
                         "frame=#$frameSeq type=TaskCanceled, disposed=${isDisposed()}",
@@ -801,6 +967,11 @@ internal class OfflineQrFrameProcessor<I>(
             releaseFrameOnce(reason = "sync_cancelled", forceLog = true)
             throw ce
         } catch (error: Throwable) {
+            diagnostics?.onMlKitProcessFailure(
+                frameSeq = frameSeq,
+                error = error,
+                reason = "Gagal mengirim frame ke ML Kit secara sinkron",
+            )
             OfflineQrCameraLog.w(
                 "MLKIT_FAILURE",
                 "frame=#$frameSeq syncType=${error.javaClass.simpleName}, disposed=${isDisposed()}",
