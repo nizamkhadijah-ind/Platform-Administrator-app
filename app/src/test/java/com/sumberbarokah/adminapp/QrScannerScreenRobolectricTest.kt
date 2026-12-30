@@ -577,7 +577,7 @@ class QrScannerScreenRobolectricTest {
         private val info = object : ImageInfo {
             override fun getTagBundle(): TagBundle = TagBundle.emptyBundle()
             override fun getTimestamp(): Long = 1L
-            override fun getRotationDegrees(): Int = rotationDegrees
+            override fun getRotationDegrees(): Int = this@FakeImageProxy.rotationDegrees
             override fun getSensorToBufferTransformMatrix(): Matrix = Matrix()
             override fun populateExifData(exifBuilder: ExifData.Builder) {}
         }

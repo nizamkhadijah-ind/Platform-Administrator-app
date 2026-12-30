@@ -2,6 +2,7 @@ package com.sumberbarokah.adminapp.feature.qrissuer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sumberbarokah.adminapp.core.qr.OfflineQrCameraLog
 import com.sumberbarokah.adminapp.core.qr.QrCodeBitmapEncoder
 import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
@@ -221,8 +222,25 @@ class QrScannerViewModel @Inject constructor(
      * sedang ditampilkan. Frame berikutnya diabaikan hingga administrator menekan `rescan()`.
      */
     fun onQrScanned(rawQrString: String): Boolean {
-        if (!_uiState.value.canAcceptCameraFrame) return false
-        if (!scanInFlight.compareAndSet(false, true)) return false
+        val currentState = _uiState.value
+        if (!currentState.canAcceptCameraFrame) {
+            OfflineQrCameraLog.w(
+                "QR_CALLBACK",
+                "ViewModel.onQrScanned rejected (canAccept=false, permission=${currentState.permissionStatus}, cameraState=${currentState.cameraState}, isProcessing=${currentState.isProcessingScan}, hasPreview=${currentState.preview != null}, payloadLength=${rawQrString.length})",
+            )
+            return false
+        }
+        if (!scanInFlight.compareAndSet(false, true)) {
+            OfflineQrCameraLog.w(
+                "QR_CALLBACK",
+                "ViewModel.onQrScanned rejected (scanInFlight=true, payloadLength=${rawQrString.length})",
+            )
+            return false
+        }
+        OfflineQrCameraLog.i(
+            "QR_CALLBACK",
+            "ViewModel.onQrScanned accepted (cameraState=${currentState.cameraState}, payloadLength=${rawQrString.length})",
+        )
 
         pendingRawPosQrString = null
         _uiState.update {
@@ -285,7 +303,11 @@ class QrScannerViewModel @Inject constructor(
                     )
                 }
                 throw ce
-            } catch (_: Exception) {
+            } catch (error: Throwable) {
+                OfflineQrCameraLog.w(
+                    "QR_CALLBACK",
+                    "ViewModel.onQrScanned parse failed (${error.javaClass.simpleName})",
+                )
                 scanInFlight.set(false)
                 pendingRawPosQrString = null
                 _uiState.update {

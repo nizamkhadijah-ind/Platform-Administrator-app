@@ -1,11 +1,14 @@
 package com.sumberbarokah.adminapp
 
+import android.app.Application
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Point
 import android.graphics.Rect
 import android.media.Image
+import android.media.ImageReader
 import android.os.Looper
+import android.util.Size
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraInfoUnavailableException
 import androidx.camera.core.CameraSelector
@@ -20,9 +23,14 @@ import androidx.camera.core.impl.utils.ExifData
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.MlKitException
+import com.google.mlkit.common.sdkinternal.MlKitContext
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.barcode.common.internal.BarcodeSource
+import com.google.mlkit.vision.common.InputImage
 import com.sumberbarokah.adminapp.core.qr.CameraErrorClassifier
 import com.sumberbarokah.adminapp.core.qr.CameraErrorStage
 import com.sumberbarokah.adminapp.core.qr.CameraFrameMedia
@@ -36,12 +44,16 @@ import com.sumberbarokah.adminapp.core.qr.OfflineQrFrameProcessor
 import com.sumberbarokah.adminapp.core.qr.OwnedCameraSessionCleanup
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
+import com.sumberbarokah.adminapp.core.qr.extractBarcodePayload
+import com.sumberbarokah.adminapp.core.qr.normalizeRotationDegrees
 import com.sumberbarokah.adminapp.core.qr.resolveCameraCandidates
+import com.sumberbarokah.adminapp.core.qr.selectPreferredQrAnalysisSizes
 import com.sumberbarokah.adminapp.domain.usecase.qr.ParseQrRequestUseCase
 import com.sumberbarokah.adminapp.feature.qrissuer.CameraHardwareState
 import com.sumberbarokah.adminapp.feature.qrissuer.CameraPermissionStatus
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerViewModel
 import kotlinx.coroutines.Dispatchers
+import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -417,6 +429,219 @@ class CameraSessionHardeningTest {
         assertEquals(CameraHardwareState.UNAVAILABLE, vm.uiState.value.cameraState)
     }
 
+    @Test
+    fun frameProcessor_emitsAllDiagnosticStagesSafelyWithoutPayload_andSupportsEmptyCanceledAndRescan() {
+        val logs = mutableListOf<Pair<String, String>>()
+        OfflineQrCameraLog.sink = { _, stage, message, _ ->
+            logs += stage to message
+        }
+
+        val vm = createViewModel()
+        vm.syncPermissionGranted(true)
+        vm.onCameraReady()
+        assertEquals(CameraHardwareState.READY, vm.uiState.value.cameraState)
+        assertTrue(vm.uiState.value.canAcceptCameraFrame)
+
+        val frameBusy = AtomicBoolean(false)
+        val disposed = AtomicBoolean(false)
+        val decodeErrors = mutableListOf<String>()
+        var mode = 0
+        val emptyTask = TaskCompletionSource<List<Barcode>>()
+        val failureTask = TaskCompletionSource<List<Barcode>>()
+        val successTask = TaskCompletionSource<List<Barcode>>()
+        val secretQr = "POSQR-REQ|v1|SECRET_TOKEN_SHOULD_NEVER_BE_LOGGED"
+
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { disposed.get() },
+            isScanEnabled = { vm.uiState.value.canAcceptCameraFrame },
+            onQrCodeScanned = { raw -> vm.onQrScanned(raw) },
+            onDecodeError = { decodeErrors += it },
+            extractMedia = { proxy ->
+                val tracking = proxy as TrackingImageProxy
+                if (!tracking.hasMedia) null
+                else object : CameraFrameMedia<String> {
+                    override fun toInputImage(): String = "input-rot-${proxy.imageInfo.rotationDegrees}"
+                }
+            },
+            scanImage = {
+                when (mode) {
+                    0 -> emptyTask.task
+                    1 -> Tasks.forCanceled()
+                    2 -> failureTask.task
+                    else -> successTask.task
+                }
+            },
+        )
+
+        // 1. Frame dengan hasil kosong (count=0): scanning tetap aktif.
+        val emptyFrame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(emptyFrame)
+        assertTrue(frameBusy.get())
+        assertEquals(0, emptyFrame.closeCount)
+        emptyTask.setResult(emptyList())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, emptyFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertNull(vm.uiState.value.preview)
+        assertTrue(vm.uiState.value.canAcceptCameraFrame)
+        assertTrue(logs.any { it.first == "FRAME_RECEIVED" })
+        assertTrue(logs.any { it.first == "FRAME_SUBMITTED" })
+        assertTrue(logs.any { it.first == "MLKIT_SUCCESS" && it.second.contains("count=0") })
+        assertTrue(logs.any { it.first == "FRAME_RELEASED" })
+
+        // 2. Frame dengan media null -> FRAME_MEDIA_NULL & frame ditutup sekali.
+        val nullMediaFrame = TrackingImageProxy(hasMedia = false)
+        processor.analyze(nullMediaFrame)
+        assertEquals(1, nullMediaFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertTrue(logs.any { it.first == "FRAME_MEDIA_NULL" })
+
+        // 3. Task ML Kit dibatalkan -> MLKIT_FAILURE(TaskCanceled), frame dilepas & tidak menghentikan scanner.
+        mode = 1
+        val canceledFrame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(canceledFrame)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, canceledFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertTrue(logs.any { it.first == "MLKIT_FAILURE" && it.second.contains("TaskCanceled") })
+
+        // 4. Task ML Kit gagal dengan MlKitException -> MLKIT_FAILURE, frame dilepas, scan tetap bisa lanjut.
+        mode = 2
+        val failedFrame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(failedFrame)
+        failureTask.setException(MlKitException("Transient decode failure", MlKitException.INTERNAL))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, failedFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertEquals(1, decodeErrors.size)
+        assertTrue(logs.any { it.first == "MLKIT_FAILURE" && it.second.contains("MlKitException") })
+
+        // 5. Frame berikutnya mendeteksi QR -> QR_CALLBACK -> ViewModel memproses & menonaktifkan scan.
+        mode = 3
+        val validFrame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(validFrame)
+        successTask.setResult(listOf(Barcode(MinimalBarcodeSource(secretQr))))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, validFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertNotNull(vm.uiState.value.preview)
+        assertFalse(vm.uiState.value.canAcceptCameraFrame)
+        assertTrue(logs.any { it.first == "MLKIT_SUCCESS" && it.second.contains("count=1") })
+        assertTrue(logs.any { it.first == "QR_CALLBACK" && it.second.contains("accepted") })
+
+        // 6. Frame masuk saat scanEnabled=false -> SCAN_DISABLED & frame ditutup tanpa memanggil ML Kit.
+        val disabledFrame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(disabledFrame)
+        assertEquals(1, disabledFrame.closeCount)
+        assertFalse(frameBusy.get())
+        assertTrue(logs.any { it.first == "SCAN_DISABLED" })
+
+        // 7. Pastikan payload QR TIDAK PERNAH bocor ke log diagnostik apa pun.
+        assertFalse(logs.any { (_, msg) -> msg.contains("SECRET_TOKEN_SHOULD_NEVER_BE_LOGGED") })
+        assertFalse(logs.any { (_, msg) -> msg.contains("POSQR-REQ") })
+
+        // 8. rescan() mengaktifkan kembali pemindaian.
+        vm.rescan()
+        assertNull(vm.uiState.value.preview)
+        assertTrue(vm.uiState.value.canAcceptCameraFrame)
+    }
+
+    @Test
+    fun defaultExtractMedia_createsInputImageWithExpectedRotationDegrees() {
+        MlKitContext.initializeIfNeeded(ApplicationProvider.getApplicationContext<Application>())
+        val nullProxy = TrackingImageProxy(hasMedia = false, backingImage = null)
+        assertNull(OfflineQrFrameProcessor.defaultExtractMedia(nullProxy))
+
+        val reader = ImageReader.newInstance(1280, 960, ImageFormat.YUV_420_888, 2)
+        val surface = reader.surface
+        var mediaImage: Image? = null
+        try {
+            val canvas = surface.lockCanvas(null)
+            surface.unlockCanvasAndPost(canvas)
+            mediaImage = reader.acquireNextImage()
+            assertNotNull(mediaImage)
+
+            val proxy90 = TrackingImageProxy(
+                hasMedia = true,
+                backingImage = mediaImage,
+                rotationDegrees = 90,
+                width = 1280,
+                height = 960,
+            )
+            var capturedRotation = -1
+            var capturedImage: Image? = null
+            val media90 = OfflineQrFrameProcessor.extractMediaFromProxy(proxy90) { img, rot ->
+                capturedImage = img
+                capturedRotation = rot
+                InputImage.fromByteBuffer(
+                    ByteBuffer.allocateDirect(1280 * 960 * 3 / 2),
+                    1280,
+                    960,
+                    rot,
+                    InputImage.IMAGE_FORMAT_NV21,
+                )
+            }
+            assertNotNull(media90)
+            val inputImage90 = media90!!.toInputImage()
+            assertEquals(mediaImage, capturedImage)
+            assertEquals(90, capturedRotation)
+            assertEquals(90, inputImage90.rotationDegrees)
+            assertEquals(1280, inputImage90.width)
+            assertEquals(960, inputImage90.height)
+
+            val oddRotProxy = TrackingImageProxy(
+                hasMedia = true,
+                backingImage = mediaImage,
+                rotationDegrees = -90,
+                width = 1280,
+                height = 960,
+            )
+            var normalizedCaptured = -1
+            val mediaNormalized = OfflineQrFrameProcessor.extractMediaFromProxy(oddRotProxy) { _, rot ->
+                normalizedCaptured = rot
+                InputImage.fromByteBuffer(
+                    ByteBuffer.allocateDirect(1280 * 960 * 3 / 2),
+                    1280,
+                    960,
+                    rot,
+                    InputImage.IMAGE_FORMAT_NV21,
+                )
+            }
+            mediaNormalized!!.toInputImage()
+            assertEquals(270, normalizedCaptured)
+        } finally {
+            runCatching { mediaImage?.close() }
+            runCatching { surface.release() }
+            runCatching { reader.close() }
+        }
+
+        assertEquals(270, normalizeRotationDegrees(-90))
+        assertEquals(180, normalizeRotationDegrees(540))
+        assertEquals(0, normalizeRotationDegrees(45))
+    }
+
+    @Test
+    fun resolutionFilterAndBarcodeFallback_preferHdSizesAndRecoverRawBytes() {
+        val supported = listOf(
+            Size(4000, 3000),
+            Size(1920, 1080),
+            Size(1280, 960),
+            Size(640, 480),
+        )
+        val ordered = selectPreferredQrAnalysisSizes(supported)
+        assertEquals(listOf(Size(1920, 1080), Size(1280, 960), Size(4000, 3000), Size(640, 480)), ordered)
+
+        val vgaOnly = listOf(Size(640, 480), Size(320, 240))
+        assertEquals(vgaOnly, selectPreferredQrAnalysisSizes(vgaOnly))
+
+        val bytesOnlyBarcode = Barcode(
+            MinimalBarcodeSource(raw = null, rawBytesValue = "POSQR-BYTES-FALLBACK".toByteArray()),
+        )
+        assertEquals("POSQR-BYTES-FALLBACK", extractBarcodePayload(listOf(bytesOnlyBarcode)))
+        assertNull(extractBarcodePayload(emptyList()))
+    }
+
     private class FakeCameraInfo(
         private val lens: Int,
     ) : CameraInfo {
@@ -439,13 +664,19 @@ class CameraSessionHardeningTest {
                 .build()
     }
 
-    private class TrackingImageProxy : ImageProxy {
+    private class TrackingImageProxy(
+        val hasMedia: Boolean = true,
+        private val backingImage: Image? = null,
+        private val rotationDegrees: Int = 0,
+        private val width: Int = 640,
+        private val height: Int = 480,
+    ) : ImageProxy {
         var closeCount: Int = 0
             private set
         private val info = object : ImageInfo {
             override fun getTagBundle(): TagBundle = TagBundle.emptyBundle()
             override fun getTimestamp(): Long = 1L
-            override fun getRotationDegrees(): Int = 0
+            override fun getRotationDegrees(): Int = this@TrackingImageProxy.rotationDegrees
             override fun getSensorToBufferTransformMatrix(): Matrix = Matrix()
             override fun populateExifData(exifBuilder: ExifData.Builder) {}
         }
@@ -454,24 +685,25 @@ class CameraSessionHardeningTest {
             closeCount++
         }
 
-        override fun getCropRect(): Rect = Rect(0, 0, 4, 4)
+        override fun getCropRect(): Rect = Rect(0, 0, width, height)
         override fun setCropRect(rect: Rect?) {}
         override fun getFormat(): Int = ImageFormat.YUV_420_888
-        override fun getHeight(): Int = 4
-        override fun getWidth(): Int = 4
+        override fun getHeight(): Int = height
+        override fun getWidth(): Int = width
         override fun getPlanes(): Array<ImageProxy.PlaneProxy> = emptyArray()
         override fun getImageInfo(): ImageInfo = info
-        override fun getImage(): Image? = null
+        override fun getImage(): Image? = backingImage
     }
 
     private class MinimalBarcodeSource(
         private val raw: String?,
+        private val rawBytesValue: ByteArray? = raw?.toByteArray(),
     ) : BarcodeSource {
         override fun getFormat(): Int = Barcode.FORMAT_QR_CODE
         override fun getBoundingBox(): Rect? = null
         override fun getCornerPoints(): Array<Point>? = null
         override fun getRawValue(): String? = raw
-        override fun getRawBytes(): ByteArray? = raw?.toByteArray()
+        override fun getRawBytes(): ByteArray? = rawBytesValue
         override fun getDisplayValue(): String? = raw
         override fun getValueType(): Int = Barcode.TYPE_TEXT
         override fun getEmail(): Barcode.Email? = null

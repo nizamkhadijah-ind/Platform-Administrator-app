@@ -15,3 +15,11 @@
     public <init>();
     public java.util.List getComponents();
 }
+
+# Keep ML Kit Dynamite API descriptors and ThickBarcodeScannerCreator constructors
+# intact under R8 full mode so offline barcode processing never fails to instantiate.
+-keep @com.google.android.gms.common.util.DynamiteApi public class * {
+    public <init>();
+    public <fields>;
+    public <methods>;
+}
