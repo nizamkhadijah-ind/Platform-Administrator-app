@@ -104,6 +104,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumberbarokah.adminapp.R
+import com.sumberbarokah.adminapp.core.qr.OfflineQrCameraLog
 import com.sumberbarokah.adminapp.core.qr.OfflineQrCameraPreview
 import com.sumberbarokah.adminapp.core.qr.QrValidationStatus
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
@@ -149,6 +150,10 @@ fun QrScannerScreen(
         val showRationale = findActivity(context)?.let {
             ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA)
         } ?: true
+        OfflineQrCameraLog.i(
+            "PERMISSION",
+            "result granted=$granted, shouldShowRationale=$showRationale",
+        )
         viewModel.onPermissionResult(granted = granted, shouldShowRationale = showRationale)
     }
 
@@ -240,6 +245,7 @@ fun QrScannerScreen(
                         uiState = uiState,
                         onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                         onOpenAppSettings = { openApplicationSettings(context) },
+                        onCameraInitializing = viewModel::onCameraInitializing,
                         onCameraReady = viewModel::onCameraReady,
                         onCameraUnavailable = viewModel::onCameraUnavailable,
                         onRetryCamera = viewModel::retryCamera,
@@ -284,6 +290,7 @@ fun QrScannerScreen(
                         uiState = uiState,
                         onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                         onOpenAppSettings = { openApplicationSettings(context) },
+                        onCameraInitializing = viewModel::onCameraInitializing,
                         onCameraReady = viewModel::onCameraReady,
                         onCameraUnavailable = viewModel::onCameraUnavailable,
                         onRetryCamera = viewModel::retryCamera,
@@ -327,6 +334,7 @@ private fun QrScannerCameraPane(
     uiState: QrScannerUiState,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    onCameraInitializing: () -> Unit,
     onCameraReady: () -> Unit,
     onCameraUnavailable: (String) -> Unit,
     onRetryCamera: () -> Unit,
@@ -384,6 +392,7 @@ private fun QrScannerCameraPane(
                     } else {
                         QrLiveCameraCard(
                             uiState = uiState,
+                            onCameraInitializing = onCameraInitializing,
                             onCameraReady = onCameraReady,
                             onCameraUnavailable = onCameraUnavailable,
                             onQrScanned = onQrScanned,
@@ -445,6 +454,7 @@ private fun QrScannerCameraPane(
 @Composable
 private fun QrLiveCameraCard(
     uiState: QrScannerUiState,
+    onCameraInitializing: () -> Unit,
     onCameraReady: () -> Unit,
     onCameraUnavailable: (String) -> Unit,
     onQrScanned: (String) -> Unit,
@@ -487,6 +497,7 @@ private fun QrLiveCameraCard(
                     onCameraUnavailable = onCameraUnavailable,
                     onQrCodeScanned = onQrScanned,
                     onDecodeError = onDecodeError,
+                    onCameraInitializing = onCameraInitializing,
                     modifier = Modifier.fillMaxSize(),
                 )
 

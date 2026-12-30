@@ -121,15 +121,20 @@ class QrScannerViewModel @Inject constructor(
     fun syncPermissionGranted(granted: Boolean) {
         _uiState.update { current ->
             if (granted) {
-                current.copy(
-                    permissionStatus = CameraPermissionStatus.GRANTED,
-                    cameraState = if (current.cameraState == CameraHardwareState.UNAVAILABLE) {
-                        CameraHardwareState.INITIALIZING
-                    } else {
-                        current.cameraState
-                    },
-                    cameraErrorMessage = null,
-                )
+                val permissionJustGranted = current.permissionStatus != CameraPermissionStatus.GRANTED
+                if (permissionJustGranted) {
+                    current.copy(
+                        permissionStatus = CameraPermissionStatus.GRANTED,
+                        cameraState = if (current.cameraState == CameraHardwareState.UNAVAILABLE) {
+                            CameraHardwareState.INITIALIZING
+                        } else {
+                            current.cameraState
+                        },
+                        cameraErrorMessage = null,
+                    )
+                } else {
+                    current
+                }
             } else if (current.permissionStatus == CameraPermissionStatus.GRANTED ||
                 current.permissionStatus == CameraPermissionStatus.UNKNOWN
             ) {
@@ -154,6 +159,16 @@ class QrScannerViewModel @Inject constructor(
                 else -> current.copy(
                     permissionStatus = CameraPermissionStatus.PERMANENTLY_DENIED,
                 )
+            }
+        }
+    }
+
+    fun onCameraInitializing() {
+        _uiState.update { current ->
+            if (current.cameraState == CameraHardwareState.READY) {
+                current.copy(cameraState = CameraHardwareState.INITIALIZING)
+            } else {
+                current
             }
         }
     }
