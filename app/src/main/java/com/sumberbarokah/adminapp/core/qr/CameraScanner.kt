@@ -2,6 +2,8 @@ package com.sumberbarokah.adminapp.core.qr
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.media.Image
 import android.os.Handler
 import android.os.Looper
 import android.util.Size
@@ -41,6 +43,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.CancellationException
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -535,13 +538,90 @@ internal fun normalizeRotationDegrees(rotationDegrees: Int): Int {
 }
 
 internal fun extractBarcodePayload(barcodes: List<Barcode>): String? =
-    barcodes.firstNotNullOfOrNull { barcode ->
-        barcode.rawValue?.takeIf { it.isNotEmpty() }
-            ?: barcode.rawBytes?.takeIf { it.isNotEmpty() }?.toString(Charsets.UTF_8)
-            ?: barcode.displayValue?.takeIf { it.isNotEmpty() }
+    barcodes
+        .asSequence()
+        .filter { it.format == Barcode.FORMAT_QR_CODE }
+        .firstNotNullOfOrNull { barcode ->
+            barcode.rawValue?.takeIf { it.isNotEmpty() }
+                ?: barcode.rawBytes?.takeIf { it.isNotEmpty() }?.toString(Charsets.UTF_8)
+                ?: barcode.displayValue?.takeIf { it.isNotEmpty() }
+        }
+
+internal fun shouldPackYPlaneToNv21(
+    format: Int,
+    width: Int,
+    height: Int,
+    rowStride: Int,
+    pixelStride: Int,
+    bufferRemaining: Int,
+): Boolean {
+    if (format != ImageFormat.YUV_420_888 || width <= 0 || height <= 0) return false
+    val unpaddedStrideOrPixel = pixelStride != 1 || rowStride != width
+    val shortLastRowPadding = bufferRemaining < rowStride.toLong() * height.toLong()
+    return unpaddedStrideOrPixel || shortLastRowPadding
+}
+
+internal fun nv21BufferSize(width: Int, height: Int): Int {
+    val ySize = width * height
+    val uvSize = 2 * ((width + 1) / 2) * ((height + 1) / 2)
+    return ySize + uvSize
+}
+
+internal fun packYPlaneToNv21DirectBuffer(
+    yBuffer: ByteBuffer,
+    width: Int,
+    height: Int,
+    rowStride: Int,
+    pixelStride: Int,
+    reusableBuffer: ByteBuffer? = null,
+): ByteBuffer? {
+    if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride <= 0) return null
+    val source = yBuffer.duplicate()
+    source.rewind()
+    val minRequiredBytes =
+        (height - 1).toLong() * rowStride.toLong() + (width - 1).toLong() * pixelStride.toLong() + 1L
+    if (source.remaining().toLong() < minRequiredBytes) {
+        return null
     }
 
+    val targetSize = nv21BufferSize(width, height)
+    val output = if (reusableBuffer != null && reusableBuffer.isDirect && reusableBuffer.capacity() >= targetSize) {
+        reusableBuffer.clear()
+        reusableBuffer.limit(targetSize)
+        reusableBuffer
+    } else {
+        ByteBuffer.allocateDirect(targetSize)
+    }
+
+    if (pixelStride == 1) {
+        val rowScratch = ByteArray(width)
+        for (row in 0 until height) {
+            source.position(row * rowStride)
+            source.get(rowScratch, 0, width)
+            output.put(rowScratch, 0, width)
+        }
+    } else {
+        val rowScratch = ByteArray(width)
+        for (row in 0 until height) {
+            val rowStart = row * rowStride
+            for (col in 0 until width) {
+                rowScratch[col] = source.get(rowStart + col * pixelStride)
+            }
+            output.put(rowScratch, 0, width)
+        }
+    }
+
+    val uvLength = targetSize - (width * height)
+    val neutralUv = ByteArray(uvLength) { 0x80.toByte() }
+    output.put(neutralUv, 0, uvLength)
+    output.rewind()
+    return output
+}
+
 internal interface CameraFrameMedia<out I> {
+    val debugDescription: String
+        get() = "path=CUSTOM"
+
     fun toInputImage(): I
 }
 
@@ -563,7 +643,9 @@ internal class OfflineQrFrameProcessor<I>(
         val frameSeq = frameCounter.incrementAndGet()
         val disposedNow = isDisposed()
         val scanEnabledNow = isScanEnabled()
-        val becameEnabled = !previousScanEnabled.getAndSet(scanEnabledNow) && scanEnabledNow
+        val prevEnabled = previousScanEnabled.getAndSet(scanEnabledNow)
+        val becameEnabled = !prevEnabled && scanEnabledNow
+        val becameDisabled = prevEnabled && !scanEnabledNow
         if (becameEnabled) {
             verboseWindowRemaining.set(RESCAN_VERBOSE_FRAMES)
         }
@@ -579,7 +661,7 @@ internal class OfflineQrFrameProcessor<I>(
         }
 
         if (disposedNow || !scanEnabledNow) {
-            if (shouldLogFrame || !becameEnabled) {
+            if (shouldLogFrame || becameDisabled) {
                 OfflineQrCameraLog.d(
                     "SCAN_DISABLED",
                     "frame=#$frameSeq skipped (disposed=$disposedNow, scanEnabled=$scanEnabledNow)",
@@ -656,7 +738,7 @@ internal class OfflineQrFrameProcessor<I>(
             if (shouldLogFrame) {
                 OfflineQrCameraLog.d(
                     "FRAME_SUBMITTED",
-                    "frame=#$frameSeq submitted to ML Kit (size=${imageProxy.width}x${imageProxy.height}, rotation=${imageProxy.imageInfo.rotationDegrees})",
+                    "frame=#$frameSeq submitted to ML Kit (size=${imageProxy.width}x${imageProxy.height}, rotation=${imageProxy.imageInfo.rotationDegrees}, ${media.debugDescription})",
                 )
             }
             var detectedAny = false
@@ -679,6 +761,14 @@ internal class OfflineQrFrameProcessor<I>(
                                 "frame=#$frameSeq invoking onQrCodeScanned(payloadLength=${firstRaw.length})",
                             )
                             onQrCodeScanned(firstRaw)
+                        } else if (hasResults) {
+                            val summary = barcodes.joinToString(prefix = "[", postfix = "]") { bc ->
+                                "fmt=${bc.format},rawEmpty=${bc.rawValue.isNullOrEmpty()},bytesEmpty=${bc.rawBytes == null || bc.rawBytes!!.isEmpty()},dispEmpty=${bc.displayValue.isNullOrEmpty()}"
+                            }
+                            OfflineQrCameraLog.w(
+                                "QR_CALLBACK",
+                                "frame=#$frameSeq skipped non-QR or empty payload barcode(s): $summary",
+                            )
                         }
                     }
                 }
@@ -746,13 +836,44 @@ internal class OfflineQrFrameProcessor<I>(
         @OptIn(ExperimentalGetImage::class)
         fun defaultExtractMedia(imageProxy: ImageProxy): CameraFrameMedia<InputImage>? =
             extractMediaFromProxy(imageProxy) { mediaImage, rotationDegrees ->
+                val yPlane = mediaImage.planes.firstOrNull()
+                val yBuffer = yPlane?.buffer
+                if (
+                    yPlane != null &&
+                    yBuffer != null &&
+                    shouldPackYPlaneToNv21(
+                        format = mediaImage.format,
+                        width = mediaImage.width,
+                        height = mediaImage.height,
+                        rowStride = yPlane.rowStride,
+                        pixelStride = yPlane.pixelStride,
+                        bufferRemaining = yBuffer.duplicate().also { it.rewind() }.remaining(),
+                    )
+                ) {
+                    val packedNv21 = packYPlaneToNv21DirectBuffer(
+                        yBuffer = yBuffer,
+                        width = mediaImage.width,
+                        height = mediaImage.height,
+                        rowStride = yPlane.rowStride,
+                        pixelStride = yPlane.pixelStride,
+                    )
+                    if (packedNv21 != null) {
+                        return@extractMediaFromProxy InputImage.fromByteBuffer(
+                            packedNv21,
+                            mediaImage.width,
+                            mediaImage.height,
+                            rotationDegrees,
+                            InputImage.IMAGE_FORMAT_NV21,
+                        )
+                    }
+                }
                 InputImage.fromMediaImage(mediaImage, rotationDegrees)
             }
 
         @OptIn(ExperimentalGetImage::class)
         internal fun extractMediaFromProxy(
             imageProxy: ImageProxy,
-            buildInputImage: (android.media.Image, Int) -> InputImage,
+            buildInputImage: (Image, Int) -> InputImage,
         ): CameraFrameMedia<InputImage>? {
             val mediaImage = imageProxy.image ?: return null
             val rawRotation = imageProxy.imageInfo.rotationDegrees
@@ -763,7 +884,25 @@ internal class OfflineQrFrameProcessor<I>(
                     "Normalized unexpected rotationDegrees $rawRotation -> $rotationDegrees",
                 )
             }
+            val yPlane = runCatching { mediaImage.planes.firstOrNull() }.getOrNull()
+            val yRowStride = yPlane?.rowStride ?: -1
+            val yPixelStride = yPlane?.pixelStride ?: -1
+            val yRemaining = runCatching {
+                yPlane?.buffer?.duplicate()?.also { it.rewind() }?.remaining()
+            }.getOrNull() ?: -1
+            val willPack = yPlane != null && yRemaining >= 0 && shouldPackYPlaneToNv21(
+                format = mediaImage.format,
+                width = mediaImage.width,
+                height = mediaImage.height,
+                rowStride = yRowStride,
+                pixelStride = yPixelStride,
+                bufferRemaining = yRemaining,
+            )
+            val pathLabel = if (willPack) "NV21_PACKED" else "MEDIA_IMAGE"
+            val desc = "path=$pathLabel, fmt=${mediaImage.format}, img=${mediaImage.width}x${mediaImage.height}, yRowStride=$yRowStride, yPixelStride=$yPixelStride, yRemaining=$yRemaining"
             return object : CameraFrameMedia<InputImage> {
+                override val debugDescription: String = desc
+
                 override fun toInputImage(): InputImage =
                     buildInputImage(mediaImage, rotationDegrees)
             }

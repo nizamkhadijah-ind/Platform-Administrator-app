@@ -46,8 +46,11 @@ import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.extractBarcodePayload
 import com.sumberbarokah.adminapp.core.qr.normalizeRotationDegrees
+import com.sumberbarokah.adminapp.core.qr.nv21BufferSize
+import com.sumberbarokah.adminapp.core.qr.packYPlaneToNv21DirectBuffer
 import com.sumberbarokah.adminapp.core.qr.resolveCameraCandidates
 import com.sumberbarokah.adminapp.core.qr.selectPreferredQrAnalysisSizes
+import com.sumberbarokah.adminapp.core.qr.shouldPackYPlaneToNv21
 import com.sumberbarokah.adminapp.domain.usecase.qr.ParseQrRequestUseCase
 import com.sumberbarokah.adminapp.feature.qrissuer.CameraHardwareState
 import com.sumberbarokah.adminapp.feature.qrissuer.CameraPermissionStatus
@@ -639,7 +642,173 @@ class CameraSessionHardeningTest {
             MinimalBarcodeSource(raw = null, rawBytesValue = "POSQR-BYTES-FALLBACK".toByteArray()),
         )
         assertEquals("POSQR-BYTES-FALLBACK", extractBarcodePayload(listOf(bytesOnlyBarcode)))
+        val nonQrBarcode = Barcode(
+            MinimalBarcodeSource(
+                raw = "EAN-1234567890",
+                barcodeFormat = Barcode.FORMAT_EAN_13,
+            ),
+        )
+        assertNull(extractBarcodePayload(listOf(nonQrBarcode)))
+        assertEquals(
+            "POSQR-BYTES-FALLBACK",
+            extractBarcodePayload(listOf(nonQrBarcode, bytesOnlyBarcode)),
+        )
         assertNull(extractBarcodePayload(emptyList()))
+    }
+
+    @Test
+    fun yPlaneNormalization_handlesTightPaddedUnpaddedLastRowAndPixelStrideSafely() {
+        // Tight unpadded YUV_420_888 keeps zero-copy MediaImage fast path.
+        assertFalse(
+            shouldPackYPlaneToNv21(
+                format = ImageFormat.YUV_420_888,
+                width = 4,
+                height = 2,
+                rowStride = 4,
+                pixelStride = 1,
+                bufferRemaining = 8,
+            ),
+        )
+        // Non-YUV format never packs.
+        assertFalse(
+            shouldPackYPlaneToNv21(
+                format = ImageFormat.NV21,
+                width = 4,
+                height = 2,
+                rowStride = 6,
+                pixelStride = 1,
+                bufferRemaining = 12,
+            ),
+        )
+        // Padded rowStride > width or truncated last row MUST normalize to NV21.
+        assertTrue(
+            shouldPackYPlaneToNv21(
+                format = ImageFormat.YUV_420_888,
+                width = 4,
+                height = 2,
+                rowStride = 6,
+                pixelStride = 1,
+                bufferRemaining = 10, // unpadded last row: 6 * (2 - 1) + 4 = 10 < 12
+            ),
+        )
+        assertTrue(
+            shouldPackYPlaneToNv21(
+                format = ImageFormat.YUV_420_888,
+                width = 4,
+                height = 2,
+                rowStride = 4,
+                pixelStride = 2,
+                bufferRemaining = 16,
+            ),
+        )
+
+        // Verify unpadded last row with rowStride=6, width=4, height=2 copies exact Y bytes and neutral UV (0x80).
+        val unpaddedLastRow = ByteBuffer.allocateDirect(10).apply {
+            put(byteArrayOf(10, 11, 12, 13, 99, 99, 20, 21, 22, 23))
+            rewind()
+        }
+        val packed = packYPlaneToNv21DirectBuffer(
+            yBuffer = unpaddedLastRow,
+            width = 4,
+            height = 2,
+            rowStride = 6,
+            pixelStride = 1,
+        )
+        assertNotNull(packed)
+        assertTrue(packed!!.isDirect)
+        assertEquals(nv21BufferSize(4, 2), packed.remaining())
+        val out = ByteArray(packed.remaining())
+        packed.get(out)
+        assertEquals(
+            listOf<Byte>(10, 11, 12, 13, 20, 21, 22, 23, 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte()),
+            out.toList(),
+        )
+
+        // Verify pixelStride=2 extraction.
+        val interleaved = ByteBuffer.allocateDirect(15).apply {
+            put(byteArrayOf(1, 9, 2, 9, 3, 9, 4, 9, 5, 9, 6, 9, 7, 9, 8))
+            rewind()
+        }
+        val packedStride2 = packYPlaneToNv21DirectBuffer(
+            yBuffer = interleaved,
+            width = 4,
+            height = 2,
+            rowStride = 8,
+            pixelStride = 2,
+        )
+        assertNotNull(packedStride2)
+        val yStride2 = ByteArray(8)
+        packedStride2!!.get(yStride2)
+        assertEquals(listOf<Byte>(1, 2, 3, 4, 5, 6, 7, 8), yStride2.toList())
+
+        // Insufficient buffer returns null safely instead of throwing BufferUnderflowException.
+        val tooShort = ByteBuffer.allocateDirect(9)
+        assertNull(
+            packYPlaneToNv21DirectBuffer(
+                yBuffer = tooShort,
+                width = 4,
+                height = 2,
+                rowStride = 6,
+                pixelStride = 1,
+            ),
+        )
+    }
+
+    @Test
+    fun frameProcessor_logsNonEmptyUnreadableBarcodeSafely_andThrottlesScanDisabledLogs() {
+        val logs = mutableListOf<Pair<String, String>>()
+        OfflineQrCameraLog.sink = { _, stage, message, _ ->
+            logs += stage to message
+        }
+
+        val frameBusy = AtomicBoolean(false)
+        val scanEnabled = AtomicBoolean(true)
+        val scanned = mutableListOf<String>()
+        val nonQrTask = TaskCompletionSource<List<Barcode>>()
+        val processor = OfflineQrFrameProcessor<String>(
+            frameBusy = frameBusy,
+            isDisposed = { false },
+            isScanEnabled = { scanEnabled.get() },
+            onQrCodeScanned = { scanned += it },
+            onDecodeError = {},
+            extractMedia = {
+                object : CameraFrameMedia<String> {
+                    override val debugDescription: String = "path=NV21_PACKED, fmt=35"
+                    override fun toInputImage(): String = "frame"
+                }
+            },
+            scanImage = { nonQrTask.task },
+        )
+
+        // Non-QR barcode with count=1 logs warning and never invokes onQrCodeScanned.
+        val frame = TrackingImageProxy(hasMedia = true)
+        processor.analyze(frame)
+        nonQrTask.setResult(
+            listOf(
+                Barcode(
+                    MinimalBarcodeSource(
+                        raw = "SENSITIVE-NON-QR-DATA",
+                        barcodeFormat = Barcode.FORMAT_CODE_128,
+                    ),
+                ),
+            ),
+        )
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(scanned.isEmpty())
+        assertEquals(1, frame.closeCount)
+        assertFalse(frameBusy.get())
+        assertTrue(logs.any { it.first == "FRAME_SUBMITTED" && it.second.contains("path=NV21_PACKED") })
+        assertTrue(logs.any { it.first == "QR_CALLBACK" && it.second.contains("skipped non-QR or empty payload") })
+        assertFalse(logs.any { it.second.contains("SENSITIVE-NON-QR-DATA") })
+
+        // SCAN_DISABLED logs on transition + verbose/periodic frames, not every frame continuously.
+        logs.clear()
+        scanEnabled.set(false)
+        repeat(13) {
+            processor.analyze(TrackingImageProxy(hasMedia = true))
+        }
+        val disabledLogCount = logs.count { it.first == "SCAN_DISABLED" }
+        assertTrue("Expected SCAN_DISABLED to be throttled (<13), got $disabledLogCount", disabledLogCount in 1..10)
     }
 
     private class FakeCameraInfo(
@@ -698,8 +867,9 @@ class CameraSessionHardeningTest {
     private class MinimalBarcodeSource(
         private val raw: String?,
         private val rawBytesValue: ByteArray? = raw?.toByteArray(),
+        private val barcodeFormat: Int = Barcode.FORMAT_QR_CODE,
     ) : BarcodeSource {
-        override fun getFormat(): Int = Barcode.FORMAT_QR_CODE
+        override fun getFormat(): Int = barcodeFormat
         override fun getBoundingBox(): Rect? = null
         override fun getCornerPoints(): Array<Point>? = null
         override fun getRawValue(): String? = raw
