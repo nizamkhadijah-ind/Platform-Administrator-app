@@ -24,6 +24,7 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.MlKitException
@@ -31,6 +32,7 @@ import com.google.mlkit.common.sdkinternal.MlKitContext
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.barcode.common.internal.BarcodeSource
 import com.google.mlkit.vision.common.InputImage
+import com.sumberbarokah.adminapp.core.qr.BuiltInputImage
 import com.sumberbarokah.adminapp.core.qr.CameraErrorClassifier
 import com.sumberbarokah.adminapp.core.qr.CameraErrorStage
 import com.sumberbarokah.adminapp.core.qr.CameraFrameMedia
@@ -44,10 +46,13 @@ import com.sumberbarokah.adminapp.core.qr.OfflineQrFrameProcessor
 import com.sumberbarokah.adminapp.core.qr.OwnedCameraSessionCleanup
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
+import com.sumberbarokah.adminapp.core.qr.QrDiagnosticStage
+import com.sumberbarokah.adminapp.core.qr.QrDiagnosticsRecorder
 import com.sumberbarokah.adminapp.core.qr.extractBarcodePayload
 import com.sumberbarokah.adminapp.core.qr.normalizeRotationDegrees
 import com.sumberbarokah.adminapp.core.qr.nv21BufferSize
 import com.sumberbarokah.adminapp.core.qr.packYPlaneToNv21DirectBuffer
+import com.sumberbarokah.adminapp.core.qr.packYuv420PlanesToNv21DirectBuffer
 import com.sumberbarokah.adminapp.core.qr.resolveCameraCandidates
 import com.sumberbarokah.adminapp.core.qr.selectPreferredQrAnalysisSizes
 import com.sumberbarokah.adminapp.core.qr.shouldPackYPlaneToNv21
@@ -809,6 +814,239 @@ class CameraSessionHardeningTest {
         }
         val disabledLogCount = logs.count { it.first == "SCAN_DISABLED" }
         assertTrue("Expected SCAN_DISABLED to be throttled (<13), got $disabledLogCount", disabledLogCount in 1..10)
+    }
+
+    @Test
+    fun fullYuv420ToNv21Packing_preservesChromaInVuOrder_andHandlesPaddingAndOddSizes() {
+        // 4x4 frame with padded Y (rowStride=6, unpadded last row) and semi-planar padded U/V (pixelStride=2, rowStride=5, unpadded last row).
+        // Y rows: [1,2,3,4], [5,6,7,8], [9,10,11,12], [13,14,15,16]
+        val yBytes = byteArrayOf(
+            1, 2, 3, 4, 99, 99,
+            5, 6, 7, 8, 99, 99,
+            9, 10, 11, 12, 99, 99,
+            13, 14, 15, 16,
+        )
+        // uvWidth=2, uvHeight=2. U samples: (0,0)=21, (1,0)=22, (0,1)=23, (1,1)=24.
+        val uBytes = byteArrayOf(
+            21, 88, 22, 77, 77,
+            23, 88, 24,
+        )
+        // V samples: (0,0)=31, (1,0)=32, (0,1)=33, (1,1)=34.
+        val vBytes = byteArrayOf(
+            31, 66, 32, 55, 55,
+            33, 66, 34,
+        )
+
+        val reusable = ByteBuffer.allocateDirect(nv21BufferSize(4, 4))
+        val packed = packYuv420PlanesToNv21DirectBuffer(
+            yBuffer = ByteBuffer.wrap(yBytes),
+            yRowStride = 6,
+            yPixelStride = 1,
+            uBuffer = ByteBuffer.wrap(uBytes),
+            uRowStride = 5,
+            uPixelStride = 2,
+            vBuffer = ByteBuffer.wrap(vBytes),
+            vRowStride = 5,
+            vPixelStride = 2,
+            width = 4,
+            height = 4,
+            reusableBuffer = reusable,
+        )
+        assertNotNull(packed)
+        assertTrue(packed === reusable)
+        assertEquals(nv21BufferSize(4, 4), packed!!.remaining())
+        val out = ByteArray(packed.remaining())
+        packed.get(out)
+        assertEquals(
+            listOf<Byte>(
+                1, 2, 3, 4,
+                5, 6, 7, 8,
+                9, 10, 11, 12,
+                13, 14, 15, 16,
+                // NV21 VU pairs: (V0,U0), (V1,U1), (V2,U2), (V3,U3)
+                31, 21, 32, 22,
+                33, 23, 34, 24,
+            ),
+            out.toList(),
+        )
+
+        // Odd size 3x3: uvWidth=2, uvHeight=2 -> 9 + 2*2*2 = 17 bytes.
+        val oddY = ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9))
+        val oddU = ByteBuffer.wrap(byteArrayOf(41, 42, 43, 44))
+        val oddV = ByteBuffer.wrap(byteArrayOf(51, 52, 53, 54))
+        val oddPacked = packYuv420PlanesToNv21DirectBuffer(
+            yBuffer = oddY,
+            yRowStride = 3,
+            yPixelStride = 1,
+            uBuffer = oddU,
+            uRowStride = 2,
+            uPixelStride = 1,
+            vBuffer = oddV,
+            vRowStride = 2,
+            vPixelStride = 1,
+            width = 3,
+            height = 3,
+        )
+        assertNotNull(oddPacked)
+        assertEquals(nv21BufferSize(3, 3), oddPacked!!.remaining())
+        val oddOut = ByteArray(oddPacked.remaining())
+        oddPacked.get(oddOut)
+        assertEquals(
+            listOf<Byte>(
+                1, 2, 3, 4, 5, 6, 7, 8, 9,
+                51, 41, 52, 42, 53, 43, 54, 44,
+            ),
+            oddOut.toList(),
+        )
+
+        // Insufficient V buffer returns null safely instead of throwing.
+        val shortV = ByteBuffer.wrap(byteArrayOf(31, 66, 32, 55, 55, 33, 66))
+        assertNull(
+            packYuv420PlanesToNv21DirectBuffer(
+                yBuffer = ByteBuffer.wrap(yBytes),
+                yRowStride = 6,
+                yPixelStride = 1,
+                uBuffer = ByteBuffer.wrap(uBytes),
+                uRowStride = 5,
+                uPixelStride = 2,
+                vBuffer = shortV,
+                vRowStride = 5,
+                vPixelStride = 2,
+                width = 4,
+                height = 4,
+            ),
+        )
+    }
+
+    @Test
+    fun frameProcessor_recordsActualMediaPathAndFallback_andClosesImageProxyOnceOnAllPaths() {
+        MlKitContext.initializeIfNeeded(ApplicationProvider.getApplicationContext<Application>())
+        val reader = ImageReader.newInstance(1280, 960, ImageFormat.YUV_420_888, 2)
+        val surface = reader.surface
+        var mediaImage: Image? = null
+        try {
+            val canvas = surface.lockCanvas(null)
+            surface.unlockCanvasAndPost(canvas)
+            mediaImage = reader.acquireNextImage()
+            assertNotNull(mediaImage)
+
+            val proxy = TrackingImageProxy(
+                hasMedia = true,
+                backingImage = mediaImage,
+                rotationDegrees = 90,
+                width = 1280,
+                height = 960,
+            )
+            // Primary path metadata includes planes, crop, U/V strides, and defaults to MEDIA_IMAGE.
+            val mediaPrimary = OfflineQrFrameProcessor.extractMediaFromProxyWithPath(proxy) { _, rot ->
+                BuiltInputImage(
+                    inputImage = InputImage.fromByteBuffer(
+                        ByteBuffer.allocateDirect(1280 * 960 * 3 / 2),
+                        1280,
+                        960,
+                        rot,
+                        InputImage.IMAGE_FORMAT_NV21,
+                    ),
+                    actualPathLabel = "MEDIA_IMAGE",
+                    usedFallback = false,
+                )
+            }
+            assertNotNull(mediaPrimary)
+            assertTrue(mediaPrimary!!.debugDescription.contains("path=MEDIA_IMAGE"))
+            assertTrue(mediaPrimary.debugDescription.contains("planes="))
+            assertTrue(mediaPrimary.debugDescription.contains("crop=0,0-1280,960"))
+            assertTrue(mediaPrimary.debugDescription.contains("uRowStride="))
+            assertTrue(mediaPrimary.debugDescription.contains("vRowStride="))
+            assertTrue(mediaPrimary.debugDescription.contains("uPixelStride="))
+            assertTrue(mediaPrimary.debugDescription.contains("vPixelStride="))
+            mediaPrimary.toInputImage()
+            assertFalse(mediaPrimary.usedFallback)
+            assertTrue(mediaPrimary.resolvedDebugDescription.contains("path=MEDIA_IMAGE"))
+
+            // Fallback path updates resolvedDebugDescription, diagnostics, and logs, closing ImageProxy once.
+            val logs = mutableListOf<Pair<String, String>>()
+            OfflineQrCameraLog.sink = { _, stage, message, _ ->
+                logs += stage to message
+            }
+            val recorder = QrDiagnosticsRecorder()
+            recorder.startRecording()
+            val frameBusy = AtomicBoolean(false)
+            val cts = CancellationTokenSource()
+            val fallbackTask = TaskCompletionSource<List<Barcode>>(cts.token)
+            val fallbackProcessor = OfflineQrFrameProcessor<String>(
+                frameBusy = frameBusy,
+                isDisposed = { false },
+                isScanEnabled = { true },
+                onQrCodeScanned = {},
+                onDecodeError = {},
+                extractMedia = {
+                    object : CameraFrameMedia<String> {
+                        private var resolved = "path=MEDIA_IMAGE, fmt=35"
+                        private var fallback = false
+                        override val debugDescription: String = "path=MEDIA_IMAGE, fmt=35"
+                        override val resolvedDebugDescription: String
+                            get() = resolved
+                        override val usedFallback: Boolean
+                            get() = fallback
+
+                        override fun toInputImage(): String {
+                            fallback = true
+                            resolved = "path=NV21_PACKED_FALLBACK(from=IllegalArgumentException), fmt=35"
+                            return "fallback_frame"
+                        }
+                    }
+                },
+                scanImage = { fallbackTask.task },
+                diagnostics = recorder,
+            )
+
+            val fallbackProxy = TrackingImageProxy(hasMedia = true)
+            fallbackProcessor.analyze(fallbackProxy)
+            assertEquals(0, fallbackProxy.closeCount) // Still open while ML Kit task is active
+            cts.cancel()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, fallbackProxy.closeCount)
+            assertFalse(frameBusy.get())
+            val snapshot = recorder.snapshot.value
+            assertTrue(snapshot.frameInfo.conversionPath?.contains("NV21_PACKED_FALLBACK") == true)
+            assertTrue(
+                snapshot.events.any {
+                    it.stage == QrDiagnosticStage.FRAME_CONVERSION_SUCCESS &&
+                        it.message.contains("NV21_PACKED_FALLBACK")
+                },
+            )
+            assertTrue(logs.any { it.first == "FRAME_SUBMITTED" && it.second.contains("NV21_PACKED_FALLBACK") })
+
+            // Conversion failure closes ImageProxy exactly once and records failure without touching ML Kit.
+            var mlKitCalled = false
+            val failProcessor = OfflineQrFrameProcessor<String>(
+                frameBusy = frameBusy,
+                isDisposed = { false },
+                isScanEnabled = { true },
+                onQrCodeScanned = {},
+                onDecodeError = {},
+                extractMedia = {
+                    object : CameraFrameMedia<String> {
+                        override fun toInputImage(): String = throw IllegalStateException("hal_error")
+                    }
+                },
+                scanImage = {
+                    mlKitCalled = true
+                    Tasks.forResult(emptyList())
+                },
+                diagnostics = recorder,
+            )
+            val failProxy = TrackingImageProxy(hasMedia = true)
+            failProcessor.analyze(failProxy)
+            assertFalse(mlKitCalled)
+            assertEquals(1, failProxy.closeCount)
+            assertFalse(frameBusy.get())
+            assertTrue(recorder.snapshot.value.events.any { it.stage == QrDiagnosticStage.FRAME_CONVERSION_FAILURE })
+        } finally {
+            runCatching { mediaImage?.close() }
+            runCatching { surface.release() }
+            runCatching { reader.close() }
+        }
     }
 
     private class FakeCameraInfo(

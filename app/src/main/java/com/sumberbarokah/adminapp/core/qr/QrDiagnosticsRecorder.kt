@@ -534,20 +534,31 @@ class QrDiagnosticsRecorder(
         frameSeq: Long,
         detail: String,
         shouldLogFrame: Boolean,
+        conversionPath: String? = null,
+        forceLog: Boolean = false,
     ) {
-        if (!recording.get() || !shouldLogFrame) return
         val now = clockMs()
         val updated = synchronized(lock) {
-            if (!recording.get()) return@synchronized null
-            appendEventLocked(
-                QrDiagnosticEvent(
-                    timestampEpochMs = now,
-                    stage = QrDiagnosticStage.FRAME_CONVERSION_SUCCESS,
-                    success = true,
-                    message = sanitizeText("frame=#$frameSeq $detail"),
-                ),
-            )
-            buildSnapshotLocked()
+            var changed = false
+            if (conversionPath != null) {
+                val sanitizedPath = sanitizeText(conversionPath)
+                if (frameInfo.conversionPath != sanitizedPath) {
+                    frameInfo = frameInfo.copy(conversionPath = sanitizedPath)
+                    changed = true
+                }
+            }
+            if (recording.get() && (shouldLogFrame || forceLog)) {
+                appendEventLocked(
+                    QrDiagnosticEvent(
+                        timestampEpochMs = now,
+                        stage = QrDiagnosticStage.FRAME_CONVERSION_SUCCESS,
+                        success = true,
+                        message = sanitizeText("frame=#$frameSeq $detail"),
+                    ),
+                )
+                changed = true
+            }
+            if (changed) buildSnapshotLocked() else null
         }
         if (updated != null) {
             _snapshot.value = updated
@@ -895,12 +906,12 @@ class QrDiagnosticsRecorder(
         private const val INITIAL_VERBOSE_FRAMES = 5L
         private const val RESCAN_VERBOSE_FRAMES = 3L
         private const val PERIODIC_LOG_INTERVAL = 30L
-        private const val MAX_TEXT_LENGTH = 180
+        private const val MAX_TEXT_LENGTH = 260
 
         private val SENSITIVE_WIRE_PREFIX_REGEX =
             Regex("(?:POSQR-REQ|POSQR-RES|SBQR-REQ|SBQR-RES)\\|[^\\s]*", RegexOption.IGNORE_CASE)
         private val LONG_TOKEN_REGEX =
-            Regex("\\b[A-Za-z0-9+/=_-]{24,}\\b")
+            Regex("\\b[A-Za-z0-9+/_-]{24,}(?:={0,2})")
         private val UUID_REGEX =
             Regex("\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b")
 

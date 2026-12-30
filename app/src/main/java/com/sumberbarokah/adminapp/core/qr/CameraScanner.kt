@@ -642,9 +642,137 @@ internal fun packYPlaneToNv21DirectBuffer(
     return output
 }
 
+internal fun packYuv420PlanesToNv21DirectBuffer(
+    yBuffer: ByteBuffer,
+    yRowStride: Int,
+    yPixelStride: Int,
+    uBuffer: ByteBuffer,
+    uRowStride: Int,
+    uPixelStride: Int,
+    vBuffer: ByteBuffer,
+    vRowStride: Int,
+    vPixelStride: Int,
+    width: Int,
+    height: Int,
+    reusableBuffer: ByteBuffer? = null,
+): ByteBuffer? {
+    if (
+        width <= 0 || height <= 0 ||
+        yRowStride <= 0 || yPixelStride <= 0 ||
+        uRowStride <= 0 || uPixelStride <= 0 ||
+        vRowStride <= 0 || vPixelStride <= 0
+    ) {
+        return null
+    }
+
+    val uvWidth = (width + 1) / 2
+    val uvHeight = (height + 1) / 2
+
+    val ySrc = yBuffer.duplicate().apply { rewind() }
+    val uSrc = uBuffer.duplicate().apply { rewind() }
+    val vSrc = vBuffer.duplicate().apply { rewind() }
+
+    val minYBytes =
+        (height - 1).toLong() * yRowStride.toLong() + (width - 1).toLong() * yPixelStride.toLong() + 1L
+    val minUBytes =
+        (uvHeight - 1).toLong() * uRowStride.toLong() + (uvWidth - 1).toLong() * uPixelStride.toLong() + 1L
+    val minVBytes =
+        (uvHeight - 1).toLong() * vRowStride.toLong() + (uvWidth - 1).toLong() * vPixelStride.toLong() + 1L
+
+    if (
+        ySrc.remaining().toLong() < minYBytes ||
+        uSrc.remaining().toLong() < minUBytes ||
+        vSrc.remaining().toLong() < minVBytes
+    ) {
+        return null
+    }
+
+    val targetSize = nv21BufferSize(width, height)
+    val output = if (reusableBuffer != null && reusableBuffer.isDirect && reusableBuffer.capacity() >= targetSize) {
+        reusableBuffer.clear()
+        reusableBuffer.limit(targetSize)
+        reusableBuffer
+    } else {
+        ByteBuffer.allocateDirect(targetSize)
+    }
+
+    val yRowScratch = ByteArray(width)
+    if (yPixelStride == 1) {
+        for (row in 0 until height) {
+            ySrc.position(row * yRowStride)
+            ySrc.get(yRowScratch, 0, width)
+            output.put(yRowScratch, 0, width)
+        }
+    } else {
+        for (row in 0 until height) {
+            val rowStart = row * yRowStride
+            for (col in 0 until width) {
+                yRowScratch[col] = ySrc.get(rowStart + col * yPixelStride)
+            }
+            output.put(yRowScratch, 0, width)
+        }
+    }
+
+    // NV21 interleaves chroma as V, U pairs (Cr first, Cb second).
+    val uvRowScratch = ByteArray(uvWidth * 2)
+    for (row in 0 until uvHeight) {
+        val vRowStart = row * vRowStride
+        val uRowStart = row * uRowStride
+        var dstIndex = 0
+        for (col in 0 until uvWidth) {
+            uvRowScratch[dstIndex++] = vSrc.get(vRowStart + col * vPixelStride)
+            uvRowScratch[dstIndex++] = uSrc.get(uRowStart + col * uPixelStride)
+        }
+        output.put(uvRowScratch, 0, uvRowScratch.size)
+    }
+
+    output.rewind()
+    return output
+}
+
+internal fun packYuv420ToNv21DirectBuffer(
+    mediaImage: Image,
+    width: Int,
+    height: Int,
+    reusableBuffer: ByteBuffer? = null,
+): ByteBuffer? {
+    if (mediaImage.format != ImageFormat.YUV_420_888) return null
+    val planes = mediaImage.planes
+    if (planes.size < 3) return null
+    val yPlane = planes[0]
+    val uPlane = planes[1]
+    val vPlane = planes[2]
+    return packYuv420PlanesToNv21DirectBuffer(
+        yBuffer = yPlane.buffer ?: return null,
+        yRowStride = yPlane.rowStride,
+        yPixelStride = yPlane.pixelStride,
+        uBuffer = uPlane.buffer ?: return null,
+        uRowStride = uPlane.rowStride,
+        uPixelStride = uPlane.pixelStride,
+        vBuffer = vPlane.buffer ?: return null,
+        vRowStride = vPlane.rowStride,
+        vPixelStride = vPlane.pixelStride,
+        width = width,
+        height = height,
+        reusableBuffer = reusableBuffer,
+    )
+}
+
+internal data class BuiltInputImage(
+    val inputImage: InputImage,
+    val actualPathLabel: String,
+    val usedFallback: Boolean = false,
+)
+
 internal interface CameraFrameMedia<out I> {
     val debugDescription: String
         get() = "path=CUSTOM"
+
+    val resolvedDebugDescription: String
+        get() = debugDescription
+
+    val usedFallback: Boolean
+        get() = false
 
     fun toInputImage(): I
 }
@@ -839,8 +967,10 @@ internal class OfflineQrFrameProcessor<I>(
                 media.toInputImage().also {
                     diagnostics?.onFrameConversionSuccess(
                         frameSeq = frameSeq,
-                        detail = media.debugDescription,
+                        detail = media.resolvedDebugDescription,
                         shouldLogFrame = effectiveLogFrame,
+                        conversionPath = media.resolvedDebugDescription,
+                        forceLog = media.usedFallback,
                     )
                 }
             } catch (ce: CancellationException) {
@@ -862,13 +992,13 @@ internal class OfflineQrFrameProcessor<I>(
             val task = scanImage(inputImage)
             diagnostics?.onMlKitProcessStart(
                 frameSeq = frameSeq,
-                detail = "size=${frameWidth}x${frameHeight}, rot=$frameRotation, ${media.debugDescription}",
+                detail = "size=${frameWidth}x${frameHeight}, rot=$frameRotation, ${media.resolvedDebugDescription}",
                 shouldLogFrame = effectiveLogFrame,
             )
-            if (shouldLogFrame) {
+            if (shouldLogFrame || media.usedFallback) {
                 OfflineQrCameraLog.d(
                     "FRAME_SUBMITTED",
-                    "frame=#$frameSeq submitted to ML Kit (size=${frameWidth}x${frameHeight}, rotation=$frameRotation, ${media.debugDescription})",
+                    "frame=#$frameSeq submitted to ML Kit (size=${frameWidth}x${frameHeight}, rotation=$frameRotation, ${media.resolvedDebugDescription})",
                 )
             }
             var detectedAny = false
@@ -1006,45 +1136,62 @@ internal class OfflineQrFrameProcessor<I>(
 
         @OptIn(ExperimentalGetImage::class)
         fun defaultExtractMedia(imageProxy: ImageProxy): CameraFrameMedia<InputImage>? =
-            extractMediaFromProxy(imageProxy) { mediaImage, rotationDegrees ->
-                val yPlane = mediaImage.planes.firstOrNull()
-                val yBuffer = yPlane?.buffer
-                if (
-                    yPlane != null &&
-                    yBuffer != null &&
-                    shouldPackYPlaneToNv21(
-                        format = mediaImage.format,
-                        width = mediaImage.width,
-                        height = mediaImage.height,
-                        rowStride = yPlane.rowStride,
-                        pixelStride = yPlane.pixelStride,
-                        bufferRemaining = yBuffer.duplicate().also { it.rewind() }.remaining(),
+            extractMediaFromProxyWithPath(imageProxy) { mediaImage, rotationDegrees ->
+                try {
+                    BuiltInputImage(
+                        inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees),
+                        actualPathLabel = "MEDIA_IMAGE",
+                        usedFallback = false,
                     )
-                ) {
-                    val packedNv21 = packYPlaneToNv21DirectBuffer(
-                        yBuffer = yBuffer,
-                        width = mediaImage.width,
-                        height = mediaImage.height,
-                        rowStride = yPlane.rowStride,
-                        pixelStride = yPlane.pixelStride,
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (primaryError: Throwable) {
+                    val primaryName = primaryError.javaClass.simpleName.ifBlank { "Throwable" }
+                    OfflineQrCameraLog.w(
+                        "FRAME_CONVERSION_FALLBACK",
+                        "InputImage.fromMediaImage failed ($primaryName); trying full YUV->NV21 fallback",
                     )
-                    if (packedNv21 != null) {
-                        return@extractMediaFromProxy InputImage.fromByteBuffer(
-                            packedNv21,
-                            mediaImage.width,
-                            mediaImage.height,
-                            rotationDegrees,
-                            InputImage.IMAGE_FORMAT_NV21,
+                    if (mediaImage.format == ImageFormat.YUV_420_888) {
+                        val packedNv21 = packYuv420ToNv21DirectBuffer(
+                            mediaImage = mediaImage,
+                            width = mediaImage.width,
+                            height = mediaImage.height,
                         )
+                        if (packedNv21 != null) {
+                            return@extractMediaFromProxyWithPath BuiltInputImage(
+                                inputImage = InputImage.fromByteBuffer(
+                                    packedNv21,
+                                    mediaImage.width,
+                                    mediaImage.height,
+                                    rotationDegrees,
+                                    InputImage.IMAGE_FORMAT_NV21,
+                                ),
+                                actualPathLabel = "NV21_PACKED_FALLBACK(from=$primaryName)",
+                                usedFallback = true,
+                            )
+                        }
                     }
+                    throw primaryError
                 }
-                InputImage.fromMediaImage(mediaImage, rotationDegrees)
             }
 
         @OptIn(ExperimentalGetImage::class)
         internal fun extractMediaFromProxy(
             imageProxy: ImageProxy,
             buildInputImage: (Image, Int) -> InputImage,
+        ): CameraFrameMedia<InputImage>? =
+            extractMediaFromProxyWithPath(imageProxy) { mediaImage, rotationDegrees ->
+                BuiltInputImage(
+                    inputImage = buildInputImage(mediaImage, rotationDegrees),
+                    actualPathLabel = "MEDIA_IMAGE",
+                    usedFallback = false,
+                )
+            }
+
+        @OptIn(ExperimentalGetImage::class)
+        internal fun extractMediaFromProxyWithPath(
+            imageProxy: ImageProxy,
+            buildInputImage: (Image, Int) -> BuiltInputImage,
         ): CameraFrameMedia<InputImage>? {
             val mediaImage = imageProxy.image ?: return null
             val rawRotation = imageProxy.imageInfo.rotationDegrees
@@ -1055,27 +1202,53 @@ internal class OfflineQrFrameProcessor<I>(
                     "Normalized unexpected rotationDegrees $rawRotation -> $rotationDegrees",
                 )
             }
-            val yPlane = runCatching { mediaImage.planes.firstOrNull() }.getOrNull()
+            val planes = runCatching { mediaImage.planes }.getOrNull().orEmpty()
+            val yPlane = planes.getOrNull(0)
+            val uPlane = planes.getOrNull(1)
+            val vPlane = planes.getOrNull(2)
             val yRowStride = yPlane?.rowStride ?: -1
             val yPixelStride = yPlane?.pixelStride ?: -1
             val yRemaining = runCatching {
                 yPlane?.buffer?.duplicate()?.also { it.rewind() }?.remaining()
             }.getOrNull() ?: -1
-            val willPack = yPlane != null && yRemaining >= 0 && shouldPackYPlaneToNv21(
-                format = mediaImage.format,
-                width = mediaImage.width,
-                height = mediaImage.height,
-                rowStride = yRowStride,
-                pixelStride = yPixelStride,
-                bufferRemaining = yRemaining,
-            )
-            val pathLabel = if (willPack) "NV21_PACKED" else "MEDIA_IMAGE"
-            val desc = "path=$pathLabel, fmt=${mediaImage.format}, img=${mediaImage.width}x${mediaImage.height}, yRowStride=$yRowStride, yPixelStride=$yPixelStride, yRemaining=$yRemaining"
+            val uRowStride = uPlane?.rowStride ?: -1
+            val uPixelStride = uPlane?.pixelStride ?: -1
+            val vRowStride = vPlane?.rowStride ?: -1
+            val vPixelStride = vPlane?.pixelStride ?: -1
+            val crop = runCatching { imageProxy.cropRect }.getOrNull()
+            val cropDesc = if (crop != null) {
+                "${crop.left},${crop.top}-${crop.right},${crop.bottom}"
+            } else {
+                "unknown"
+            }
+            val metaSuffix =
+                "fmt=${mediaImage.format}, img=${mediaImage.width}x${mediaImage.height}, " +
+                    "planes=${planes.size}, crop=$cropDesc, " +
+                    "yRowStride=$yRowStride, yPixelStride=$yPixelStride, yRemaining=$yRemaining, " +
+                    "uRowStride=$uRowStride, uPixelStride=$uPixelStride, " +
+                    "vRowStride=$vRowStride, vPixelStride=$vPixelStride"
+            val initialDesc = "path=MEDIA_IMAGE, $metaSuffix"
             return object : CameraFrameMedia<InputImage> {
-                override val debugDescription: String = desc
+                @Volatile
+                private var resolvedDesc: String = initialDesc
 
-                override fun toInputImage(): InputImage =
-                    buildInputImage(mediaImage, rotationDegrees)
+                @Volatile
+                private var fallbackUsed: Boolean = false
+
+                override val debugDescription: String = initialDesc
+
+                override val resolvedDebugDescription: String
+                    get() = resolvedDesc
+
+                override val usedFallback: Boolean
+                    get() = fallbackUsed
+
+                override fun toInputImage(): InputImage {
+                    val built = buildInputImage(mediaImage, rotationDegrees)
+                    fallbackUsed = built.usedFallback
+                    resolvedDesc = "path=${built.actualPathLabel}, $metaSuffix"
+                    return built.inputImage
+                }
             }
         }
     }
