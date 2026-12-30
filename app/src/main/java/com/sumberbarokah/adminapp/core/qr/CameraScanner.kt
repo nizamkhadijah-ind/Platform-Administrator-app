@@ -215,9 +215,12 @@ fun OfflineQrCameraPreview(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
+                val mlKitInitialized = runCatching {
+                    com.google.mlkit.common.sdkinternal.MlKitContext.getInstance()
+                }.isSuccess
                 OfflineQrCameraLog.e(
                     "SCANNER_INIT",
-                    "ML Kit BarcodeScanning init failed (${error.javaClass.simpleName}): ${error.message.orEmpty()}",
+                    "ML Kit BarcodeScanning init failed (${error.javaClass.simpleName}, mlkitInitialized=$mlKitInitialized): ${error.message.orEmpty()}",
                     error,
                 )
                 readinessGate.onFatalError(
