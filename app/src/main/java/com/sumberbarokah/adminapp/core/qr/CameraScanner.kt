@@ -88,15 +88,23 @@ fun OfflineQrCameraPreview(
                     if (disposed.get()) return@addListener
                     try {
                         val cameraProvider = cameraProviderFuture.get()
-                        if (!cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
-                            if (!disposed.get()) {
-                                currentOnCameraUnavailable("Kamera belakang tidak tersedia pada perangkat ini.")
+                        // Prefer the rear camera, but many tablets/emulators expose only a
+                        // front camera. A missing rear camera must not disable QR scanning.
+                        val cameraSelector = when {
+                            cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            else -> {
+                                if (!disposed.get()) {
+                                    currentOnCameraUnavailable("Perangkat tidak menyediakan kamera yang dapat digunakan.")
+                                }
+                                return@addListener
                             }
-                            return@addListener
                         }
 
                         val preview = Preview.Builder().build().also {
-                            it.surfaceProvider = previewView.surfaceProvider
+                            it.setSurfaceProvider(previewView.surfaceProvider)
                         }
 
                         val imageAnalysis = ImageAnalysis.Builder()
@@ -107,10 +115,9 @@ fun OfflineQrCameraPreview(
                             frameProcessor.analyze(imageProxy)
                         }
 
-                        cameraProvider.unbindAll()
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
-                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            cameraSelector,
                             preview,
                             imageAnalysis,
                         )
