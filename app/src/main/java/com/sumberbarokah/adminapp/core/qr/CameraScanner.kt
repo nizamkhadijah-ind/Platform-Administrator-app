@@ -88,39 +88,66 @@ fun OfflineQrCameraPreview(
                     if (disposed.get()) return@addListener
                     try {
                         val cameraProvider = cameraProviderFuture.get()
-                        // Prefer the rear camera, but many tablets/emulators expose only a
-                        // front camera. A missing rear camera must not disable QR scanning.
-                        val cameraSelector = when {
-                            cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            else -> {
-                                if (!disposed.get()) {
-                                    currentOnCameraUnavailable("Perangkat tidak menyediakan kamera yang dapat digunakan.")
-                                }
-                                return@addListener
+                        // A camera may be reported as present but fail during binding.
+                        // Try rear first, then front; do not stop after the first bind failure.
+                        val selectors = listOf(
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            CameraSelector.DEFAULT_FRONT_CAMERA,
+                        )
+                        val availableSelectors = selectors.filter { selector ->
+                            runCatching { cameraProvider.hasCamera(selector) }.getOrDefault(false)
+                        }
+                        if (availableSelectors.isEmpty()) {
+                            if (!disposed.get()) {
+                                currentOnCameraUnavailable("Perangkat tidak menyediakan kamera yang dapat digunakan.")
                             }
+                            return@addListener
                         }
 
                         val preview = Preview.Builder().build().also {
                             it.setSurfaceProvider(previewView.surfaceProvider)
                         }
-
                         val imageAnalysis = ImageAnalysis.Builder()
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build()
-
                         imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
                             frameProcessor.analyze(imageProxy)
                         }
 
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            cameraSelector,
-                            preview,
-                            imageAnalysis,
-                        )
+                        var bindFailure: Throwable? = null
+                        var cameraBound = false
+                        for (selector in availableSelectors) {
+                            if (disposed.get()) break
+                            try {
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selector,
+                                    preview,
+                                    imageAnalysis,
+                                )
+                                cameraBound = true
+                                break
+                            } catch (failure: Throwable) {
+                                bindFailure = failure
+                                runCatching { cameraProvider.unbind(preview, imageAnalysis) }
+                            }
+                        }
+
+                        if (!cameraBound) {
+                            val failureType = bindFailure?.javaClass?.simpleName ?: "Unknown"
+                            android.util.Log.e(
+                                "OfflineQrCamera",
+                                "CameraX could not bind any available camera ($failureType).",
+                                bindFailure,
+                            )
+                            if (!disposed.get()) {
+                                currentOnCameraUnavailable(
+                                    "Kamera terdeteksi, tetapi gagal diaktifkan ($failureType). Tutup aplikasi lain yang memakai kamera, lalu tekan Coba lagi.",
+                                )
+                            }
+                            return@addListener
+                        }
+
                         boundProvider = cameraProvider
                         if (!disposed.get()) {
                             currentOnCameraReady()
