@@ -253,7 +253,8 @@ fun ProductDetailPane(
                                 Text(
                                     text = when {
                                         isLaundry -> stringResource(id = R.string.product_laundry_qr_unavailable_body)
-                                        isPos -> stringResource(id = R.string.product_pos_qr_pending_body)
+                                        isPos -> detail.qrIssuanceError?.message
+                                            ?: stringResource(id = R.string.product_pos_qr_pending_body)
                                         else -> detail.qrIssuanceError?.message
                                             ?: stringResource(id = R.string.product_integration_disabled_note)
                                     },
