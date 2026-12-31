@@ -202,27 +202,10 @@ fun SecurityGateHost(
         }
 
         is AdminSessionState.Unlocked -> {
-            if (uiState.showSecuritySettings) {
-                SecuritySettingsScreen(
-                    uiState = uiState,
-                    onNavigateBack = viewModel::closeSecuritySettings,
-                    onLockApp = viewModel::lockApp,
-                    onChangePin = viewModel::submitChangePin,
-                    onRequestGenerateNewKey = viewModel::requestGenerateNewKey,
-                    onRequestKeyAction = viewModel::requestKeyLifecycleAction,
-                    onRequestVerifyPosTrustedKey = viewModel::requestVerifyPosTrustedKey,
-                    onRequestClearPosTrustedKey = viewModel::requestClearPosTrustedKey,
-                    onExportPublicKey = viewModel::exportPublicKey,
-                    onDismissExportedPublicKey = viewModel::dismissExportedPublicKey,
-                    onConfirmPendingKeyAction = viewModel::confirmPendingKeyAction,
-                    onDismissPendingKeyAction = viewModel::dismissPendingKeyAction,
-                )
-            } else {
-                unlockedContent(
-                    viewModel::openSecuritySettings,
-                    viewModel::lockApp,
-                )
-            }
+            unlockedContent(
+                viewModel::openSecuritySettings,
+                viewModel::lockApp,
+            )
         }
     }
 }

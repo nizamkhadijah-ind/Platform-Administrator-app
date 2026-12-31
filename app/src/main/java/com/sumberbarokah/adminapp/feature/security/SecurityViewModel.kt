@@ -6,9 +6,13 @@ import com.sumberbarokah.adminapp.core.security.AdminSessionState
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.core.security.BiometricAvailability
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyAttestationStore
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.PinVerificationResult
 import com.sumberbarokah.adminapp.domain.model.SigningKeyLifecycleAction
+import com.sumberbarokah.adminapp.domain.model.SigningKeyRole
+import com.sumberbarokah.adminapp.domain.model.SigningKeyStatus
+import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
 import com.sumberbarokah.adminapp.domain.usecase.security.BootstrapAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ChangeAdministratorPinUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
@@ -48,6 +52,8 @@ class SecurityViewModel @Inject constructor(
     private val manageSigningKeyLifecycleUseCase: ManageSigningKeyLifecycleUseCase,
     private val exportSigningPublicKeyUseCase: ExportSigningPublicKeyUseCase,
     private val posTrustedKeyAttestationStore: PosTrustedKeyAttestationStore,
+    private val posTrustedKeyProvisioningGate: PosTrustedKeyProvisioningGate,
+    private val signingKeyRepository: SigningKeyRepository,
     private val recordPosTrustedKeyAttestationUseCase: RecordPosTrustedKeyAttestationUseCase,
     private val clearPosTrustedKeyAttestationUseCase: ClearPosTrustedKeyAttestationUseCase,
 ) : ViewModel() {
@@ -56,16 +62,56 @@ class SecurityViewModel @Inject constructor(
     val uiState: StateFlow<SecurityUiState> = _uiState.asStateFlow()
 
     private var lockoutTickerJob: Job? = null
+    private var posTrustedKeyCheckJob: Job? = null
 
     init {
         observeSecuritySession()
         observeSetupState()
         observeSigningKeys()
-        refreshPosTrustedKeyAttestation()
+        refreshPosTrustedKeyVerification()
     }
 
-    private fun refreshPosTrustedKeyAttestation() {
-        _uiState.update { it.copy(posTrustedKeyAttestation = posTrustedKeyAttestationStore.load()) }
+    /**
+     * Memuat metadata attestation dan menjalankan self-test kriptografi nyata melalui
+     * [PosTrustedKeyProvisioningGate] terhadap signing key aktif di Android Keystore.
+     * UI tidak pernah menganggap key terverifikasi hanya karena data tersimpan di SharedPreferences.
+     */
+    fun refreshPosTrustedKeyVerification() {
+        posTrustedKeyCheckJob?.cancel()
+        val attestation = posTrustedKeyAttestationStore.load()
+        _uiState.update {
+            it.copy(
+                posTrustedKeyAttestation = attestation,
+                isCheckingPosTrustedKey = true,
+                posTrustedKeyLiveVerified = false,
+                posTrustedKeyLiveError = null,
+            )
+        }
+        posTrustedKeyCheckJob = viewModelScope.launch {
+            val (liveVerified, liveError) = withContext(Dispatchers.IO) {
+                val activeKey = when (val res = signingKeyRepository.getByStatus(SigningKeyStatus.ACTIVE)) {
+                    is DomainResult.Success -> res.value.firstOrNull {
+                        it.keyRole == SigningKeyRole.ADMIN_SIGNING
+                    }
+                    is DomainResult.Failure -> return@withContext false to res.error.message
+                }
+                if (activeKey == null) {
+                    return@withContext false to "Signing key aktif Administrator belum tersedia."
+                }
+                when (val gateRes = posTrustedKeyProvisioningGate.verifyTrustedForPos(activeKey)) {
+                    is DomainResult.Success -> true to null
+                    is DomainResult.Failure -> false to gateRes.error.message
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    posTrustedKeyAttestation = posTrustedKeyAttestationStore.load(),
+                    isCheckingPosTrustedKey = false,
+                    posTrustedKeyLiveVerified = liveVerified,
+                    posTrustedKeyLiveError = liveError,
+                )
+            }
+        }
     }
 
     private fun observeSecuritySession() {
@@ -123,6 +169,7 @@ class SecurityViewModel @Inject constructor(
                 }
                 .collect { keys ->
                     _uiState.update { it.copy(signingKeys = keys) }
+                    refreshPosTrustedKeyVerification()
                 }
         }
     }
@@ -308,7 +355,6 @@ class SecurityViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 showSecuritySettings = true,
-                posTrustedKeyAttestation = posTrustedKeyAttestationStore.load(),
                 pinChangeErrorMessage = null,
                 pinChangeErrorField = null,
                 pinChangeSuccessMessage = null,
@@ -316,6 +362,7 @@ class SecurityViewModel @Inject constructor(
                 keyActionSuccessMessage = null,
             )
         }
+        refreshPosTrustedKeyVerification()
     }
 
     fun closeSecuritySettings() {
@@ -554,7 +601,7 @@ class SecurityViewModel @Inject constructor(
 
                 when (execResult) {
                     is DomainResult.Success -> {
-                        refreshPosTrustedKeyAttestation()
+                        refreshPosTrustedKeyVerification()
                         _uiState.update {
                             it.copy(
                                 isSubmitting = false,

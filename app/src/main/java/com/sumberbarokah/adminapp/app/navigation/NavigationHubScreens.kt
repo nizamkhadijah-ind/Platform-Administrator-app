@@ -280,6 +280,13 @@ fun MoreHubScreen(
     )
     val securityItems = listOf(
         HubMenuItem(
+            titleResId = R.string.nav_item_security_settings_title,
+            subtitleResId = R.string.nav_item_security_settings_subtitle,
+            icon = Icons.Outlined.Shield,
+            testTag = "hub_item_security_settings",
+            onClick = onOpenSecuritySettings,
+        ),
+        HubMenuItem(
             titleResId = R.string.nav_item_licenses_title,
             subtitleResId = R.string.nav_item_licenses_subtitle,
             icon = Icons.Outlined.VerifiedUser,

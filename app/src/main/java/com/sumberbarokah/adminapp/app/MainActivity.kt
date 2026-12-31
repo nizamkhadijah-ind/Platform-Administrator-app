@@ -5,7 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.app.navigation.AdminNavigationShell
 import com.sumberbarokah.adminapp.app.navigation.AppDestination
@@ -40,6 +42,7 @@ import com.sumberbarokah.adminapp.feature.products.ProductsViewModel
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerScreen
 import com.sumberbarokah.adminapp.feature.qrissuer.QrScannerViewModel
 import com.sumberbarokah.adminapp.feature.security.SecurityGateHost
+import com.sumberbarokah.adminapp.feature.security.SecuritySettingsScreen
 import com.sumberbarokah.adminapp.feature.security.SecurityViewModel
 import com.sumberbarokah.adminapp.feature.subscriptions.SubscriptionsScreen
 import com.sumberbarokah.adminapp.feature.subscriptions.SubscriptionsViewModel
@@ -76,9 +79,15 @@ class MainActivity : ComponentActivity() {
                 val navState = rememberMainNavigationState()
                 val saveableStateHolder = rememberSaveableStateHolder()
 
+                val securityUiState by securityViewModel.uiState.collectAsStateWithLifecycle()
+
                 SecurityGateHost(
                     viewModel = securityViewModel,
-                ) { onOpenSecuritySettings, onLockApp ->
+                ) { _, onLockApp ->
+                    val navigateToSecuritySettings = {
+                        securityViewModel.refreshPosTrustedKeyVerification()
+                        navState.openSubPage(AppDestination.SECURITY_SETTINGS)
+                    }
                     AdminNavigationShell(navState = navState) { destination ->
                         saveableStateHolder.SaveableStateProvider(key = destination.name) {
                             when (destination) {
@@ -87,7 +96,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateBack = { navState.navigateBack() },
                                     onLockApp = onLockApp,
                                     showBackButton = false,
-                                    onOpenSecuritySettings = onOpenSecuritySettings,
+                                    onOpenSecuritySettings = navigateToSecuritySettings,
                                     onOpenAudit = { navState.openSubPage(AppDestination.AUDIT) },
                                     onOpenProducts = { navState.openSubPage(AppDestination.PRODUCTS) },
                                     onOpenQrScanner = { navState.selectTab(MainTab.ACTIVATION) },
@@ -138,7 +147,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenLicenses = { navState.openSubPage(AppDestination.LICENSES) },
                                     onOpenAudit = { navState.openSubPage(AppDestination.AUDIT) },
                                     onOpenBackup = { navState.openSubPage(AppDestination.BACKUP) },
-                                    onOpenSecuritySettings = onOpenSecuritySettings,
+                                    onOpenSecuritySettings = navigateToSecuritySettings,
                                     onLockApp = onLockApp,
                                 )
 
@@ -202,6 +211,22 @@ class MainActivity : ComponentActivity() {
                                     viewModel = backupViewModel,
                                     onNavigateBack = { navState.navigateBack() },
                                     onLockApp = onLockApp,
+                                )
+
+                                AppDestination.SECURITY_SETTINGS -> SecuritySettingsScreen(
+                                    uiState = securityUiState,
+                                    onNavigateBack = { navState.navigateBack() },
+                                    onLockApp = onLockApp,
+                                    onChangePin = securityViewModel::submitChangePin,
+                                    onRequestGenerateNewKey = securityViewModel::requestGenerateNewKey,
+                                    onRequestKeyAction = securityViewModel::requestKeyLifecycleAction,
+                                    onRequestVerifyPosTrustedKey = securityViewModel::requestVerifyPosTrustedKey,
+                                    onRequestClearPosTrustedKey = securityViewModel::requestClearPosTrustedKey,
+                                    onRecheckPosTrustedKey = securityViewModel::refreshPosTrustedKeyVerification,
+                                    onExportPublicKey = securityViewModel::exportPublicKey,
+                                    onDismissExportedPublicKey = securityViewModel::dismissExportedPublicKey,
+                                    onConfirmPendingKeyAction = securityViewModel::confirmPendingKeyAction,
+                                    onDismissPendingKeyAction = securityViewModel::dismissPendingKeyAction,
                                 )
                             }
                         }

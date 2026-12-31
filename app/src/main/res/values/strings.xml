@@ -69,7 +69,9 @@
     <string name="security_pos_trusted_key_not_verified">Belum diverifikasi — penerbitan QR Response POS tetap diblokir (SIGNING_UNAVAILABLE).</string>
     <string name="security_pos_trusted_key_mismatch">Tidak cocok dengan key aktif Administrator — perbarui public key POS dan rebuild APK POS.</string>
     <string name="security_pos_trusted_key_verified">Terverifikasi (self-test ECDSA P-256 lulus)</string>
+    <string name="security_pos_trusted_key_checking">Memverifikasi self-test ECDSA P-256 terhadap Android Keystore…</string>
     <string name="security_pos_trusted_key_verify_button">Verifikasi &amp; Simpan Key POS</string>
+    <string name="security_pos_trusted_key_recheck_button">Uji Ulang Self-Test</string>
     <string name="security_pos_trusted_key_clear_button">Cabut Verifikasi</string>
     <string name="security_copy_spki_button">Salin SPKI Base64</string>
     <string name="security_copy_pem_button">Salin PEM</string>
@@ -867,7 +869,9 @@
     <string name="more_category_partner_title">Operasional Mitra</string>
     <string name="more_category_partner_subtitle">1 menu • Kredit Mitra Parfum</string>
     <string name="more_category_security_title">Keamanan &amp; Pemeliharaan</string>
-    <string name="more_category_security_subtitle">3 menu • Lisensi, Riwayat &amp; Cadangan</string>
+    <string name="more_category_security_subtitle">4 menu • Keamanan, Lisensi, Riwayat &amp; Cadangan</string>
+    <string name="nav_item_security_settings_title">Pengaturan Keamanan</string>
+    <string name="nav_item_security_settings_subtitle">PIN admin, signing key &amp; verifikasi kunci publik POS</string>
     <string name="nav_item_credits_title">Kredit Mitra Parfum (FEFO)</string>
     <string name="nav_item_credits_subtitle">Lot kredit 12 bulan, saldo turunan &amp; catatan riwayat tetap</string>
     <string name="nav_item_licenses_title">Manajemen Lisensi</string>

@@ -90,6 +90,7 @@ fun SecuritySettingsScreen(
     onConfirmPendingKeyAction: (currentPin: String, reason: String) -> Unit,
     onDismissPendingKeyAction: () -> Unit,
     modifier: Modifier = Modifier,
+    onRecheckPosTrustedKey: () -> Unit = {},
 ) {
     BackHandler(onBack = onNavigateBack)
 
@@ -418,6 +419,7 @@ fun SecuritySettingsScreen(
                     uiState = uiState,
                     onVerify = onRequestVerifyPosTrustedKey,
                     onClear = onRequestClearPosTrustedKey,
+                    onRecheck = onRecheckPosTrustedKey,
                 )
             }
         }
@@ -575,10 +577,12 @@ private fun PosTrustedKeyProvisioningCard(
     uiState: SecurityUiState,
     onVerify: (posKeyId: String, posPublicKeyPemOrSpkiB64: String, posFingerprintSha256: String) -> Unit,
     onClear: () -> Unit,
+    onRecheck: () -> Unit,
 ) {
     val attestation = uiState.posTrustedKeyAttestation
     val activeKeyId = uiState.activeSigningKeyId
     val keyMatchesActive = attestation != null && activeKeyId != null && attestation.keyId == activeKeyId
+    val isLiveVerified = attestation != null && keyMatchesActive && uiState.posTrustedKeyLiveVerified
 
     var posKeyId by remember(activeKeyId) { mutableStateOf(attestation?.keyId ?: activeKeyId.orEmpty()) }
     var posPublicKey by remember { mutableStateOf("") }
@@ -621,8 +625,14 @@ private fun PosTrustedKeyProvisioningCard(
                 )
             }
             val (statusText, statusBg, statusFg) = when {
+                uiState.isCheckingPosTrustedKey -> Triple(
+                    stringResource(id = R.string.security_pos_trusted_key_checking),
+                    AdminInfoContainer,
+                    AdminInfo,
+                )
                 attestation == null -> Triple(
-                    stringResource(id = R.string.security_pos_trusted_key_not_verified),
+                    uiState.posTrustedKeyLiveError
+                        ?: stringResource(id = R.string.security_pos_trusted_key_not_verified),
                     AdminErrorContainer,
                     MaterialTheme.colorScheme.error,
                 )
@@ -631,10 +641,16 @@ private fun PosTrustedKeyProvisioningCard(
                     AdminWarningContainer,
                     AdminWarning,
                 )
-                else -> Triple(
+                isLiveVerified -> Triple(
                     "${stringResource(id = R.string.security_pos_trusted_key_verified)} — ${attestation.keyId}",
                     AdminSuccessContainer,
                     AdminSuccess,
+                )
+                else -> Triple(
+                    uiState.posTrustedKeyLiveError
+                        ?: stringResource(id = R.string.security_pos_trusted_key_not_verified),
+                    AdminErrorContainer,
+                    MaterialTheme.colorScheme.error,
                 )
             }
             Surface(
@@ -708,6 +724,16 @@ private fun PosTrustedKeyProvisioningCard(
                 Text(stringResource(id = R.string.security_pos_trusted_key_verify_button))
             }
             if (attestation != null) {
+                OutlinedButton(
+                    onClick = onRecheck,
+                    enabled = !uiState.isSubmitting && !uiState.isCheckingPosTrustedKey,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pos_trusted_key_recheck_button"),
+                ) {
+                    Text(stringResource(id = R.string.security_pos_trusted_key_recheck_button))
+                }
                 OutlinedButton(
                     onClick = onClear,
                     enabled = !uiState.isSubmitting,

@@ -1947,54 +1947,57 @@ private fun PosSixStageStatusCard(
     preview: QrScanPreview,
     uiState: QrScannerUiState,
 ) {
-    val stage1 = "Valid (${preview.protocol?.name ?: "POS"})"
-    val stage2 = resolveAdapterStatusLabel(preview = preview, uiState = uiState)
-    val stage3 = when {
-        uiState.isInspectingPosBinding -> "Memeriksa tenant…"
+    val protocolLabel = preview.protocol?.name ?: "POS"
+    val stage1Read = "Berhasil dibaca ($protocolLabel)"
+    val stage2Contract = "Valid ($protocolLabel)"
+    val stage3Product = resolveAdapterStatusLabel(preview = preview, uiState = uiState)
+    val stage4TrustedKey = when {
+        uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ||
+            uiState.posReadinessErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
+            "Belum diperiksa (diblokir di tahap produk)"
+        uiState.posReadinessErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ||
+            uiState.posIssuanceErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ->
+            "Belum terverifikasi: ${uiState.posReadinessErrorMessage ?: uiState.posIssuanceErrorMessage ?: "SIGNING_UNAVAILABLE"}"
+        uiState.isInspectingPosBinding || uiState.isCheckingPosReadiness ->
+            "Memeriksa trusted key & signing key aktif…"
+        uiState.posReadiness != null ->
+            "Terverifikasi (key_id: ${uiState.posReadiness.signingKeyId})"
+        uiState.posIssuedQr != null ->
+            "Terverifikasi (key_id: ${uiState.posIssuedQr.keyId})"
+        uiState.posReadinessErrorMessage != null ->
+            "Tertunda / diblokir: ${uiState.posReadinessErrorMessage}"
+        else -> "Menunggu binding & pemeriksaan kesiapan"
+    }
+    val stage5Binding = when {
+        uiState.isInspectingPosBinding -> "Memeriksa tenant & perangkat…"
         uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
             "Diblokir: ${uiState.posBindingErrorMessage ?: "Produk/adapter belum aktif"}"
         uiState.posBindingResult != null ->
-            "Terdaftar (${uiState.posBindingResult.tenantStatus.name})"
-        uiState.posBindingInspection?.existingTenant != null ->
-            "Terdaftar (${uiState.posBindingInspection.existingTenant.status.name})"
+            "Berhasil (Tenant: ${uiState.posBindingResult.tenantStatus.name}, Perangkat: ${uiState.posBindingResult.device.status.name})"
+        uiState.posBindingInspection?.existingTenant != null &&
+            uiState.posBindingInspection.existingDevice != null ->
+            "Terikat (Tenant: ${uiState.posBindingInspection.existingTenant.status.name}, Perangkat: ${uiState.posBindingInspection.existingDevice.status.name})"
+        uiState.posBindingInspection?.existingTenant != null &&
+            uiState.posBindingInspection.needsDeviceRegistration ->
+            "Tenant terdaftar (${uiState.posBindingInspection.existingTenant.status.name}), perangkat belum terikat"
         uiState.posBindingInspection?.needsTenantRegistration == true ->
-            "Belum terdaftar (perlu registrasi)"
+            "Belum terdaftar (perlu registrasi & binding)"
         uiState.posBindingErrorMessage != null ->
             "Diblokir: ${uiState.posBindingErrorMessage}"
         else -> "Menunggu pemeriksaan"
-    }
-    val stage4 = when {
-        uiState.isInspectingPosBinding -> "Memeriksa perangkat…"
-        uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
-            "Tertunda (diblokir di tahap integrasi produk)"
-        uiState.posBindingResult != null ->
-            "Terikat (${uiState.posBindingResult.device.status.name})"
-        uiState.posBindingInspection?.existingDevice != null ->
-            "Terikat (${uiState.posBindingInspection.existingDevice.status.name})"
-        uiState.posBindingInspection?.needsDeviceRegistration == true ->
-            "Belum terikat (akan berstatus PENDING)"
-        uiState.posBindingErrorMessage != null ->
-            "Diblokir: ${uiState.posBindingErrorMessage}"
-        else -> "Menunggu pemeriksaan"
-    }
-    val stage5 = when {
-        uiState.isCheckingPosReadiness -> "Memeriksa kesiapan penerbitan…"
-        uiState.posReadiness != null -> "Siap diterbitkan (sequence #${uiState.posReadiness.nextSequence})"
-        uiState.posReadinessErrorMessage != null -> "Diblokir: ${uiState.posReadinessErrorMessage}"
-        uiState.posBindingErrorMessage != null -> "Belum siap (binding/produk diblokir)"
-        else -> "Belum siap"
     }
     val issuedQr = uiState.posIssuedQr
-    val stage6 = when {
-        uiState.isIssuingPosQr -> "Menandatangani & menyimpan lisensi…"
+    val stage6Issued = when {
+        uiState.isIssuingPosQr -> "Menandatangani & menyimpan QR Response…"
         issuedQr != null ->
             if (issuedQr.isIdempotentRetry) {
-                "Idempotent retry — tersimpan (sequence #${issuedQr.sequenceNumber})"
+                "Berhasil diterbitkan (idempotent retry, seq #${issuedQr.sequenceNumber})"
             } else {
-                "Berhasil ditandatangani & tersimpan (sequence #${issuedQr.sequenceNumber})"
+                "Berhasil diterbitkan & tersimpan (seq #${issuedQr.sequenceNumber})"
             }
         uiState.posIssuanceErrorMessage != null -> "Gagal: ${uiState.posIssuanceErrorMessage}"
-        else -> "Belum dijalankan"
+        uiState.posReadiness != null -> "Belum diterbitkan (siap seq #${uiState.posReadiness.nextSequence})"
+        else -> "Belum diterbitkan"
     }
 
     Card(
@@ -2018,12 +2021,12 @@ private fun PosSixStageStatusCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            QrSummaryRow(label = "1. Validitas QR Request", value = stage1, valueTag = "qr_stage_request")
-            QrSummaryRow(label = "2. Status Integrasi Produk", value = stage2, valueTag = "qr_stage_product")
-            QrSummaryRow(label = "3. Registrasi / Resolve Tenant", value = stage3, valueTag = "qr_stage_tenant")
-            QrSummaryRow(label = "4. Binding Perangkat", value = stage4, valueTag = "qr_stage_device")
-            QrSummaryRow(label = "5. Kesiapan Penerbitan QR Response", value = stage5, valueTag = "qr_stage_readiness")
-            QrSummaryRow(label = "6. Signing & Penyimpanan Issuance", value = stage6, valueTag = "qr_stage_issuance")
+            QrSummaryRow(label = "1. QR berhasil dibaca", value = stage1Read, valueTag = "qr_stage_read")
+            QrSummaryRow(label = "2. Kontrak QR valid", value = stage2Contract, valueTag = "qr_stage_request")
+            QrSummaryRow(label = "3. Produk siap digunakan", value = stage3Product, valueTag = "qr_stage_product")
+            QrSummaryRow(label = "4. Trusted key terverifikasi", value = stage4TrustedKey, valueTag = "qr_stage_trusted_key")
+            QrSummaryRow(label = "5. Binding berhasil", value = stage5Binding, valueTag = "qr_stage_device")
+            QrSummaryRow(label = "6. QR Response berhasil diterbitkan", value = stage6Issued, valueTag = "qr_stage_issuance")
         }
     }
 }

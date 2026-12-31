@@ -44,6 +44,9 @@ data class SecurityUiState(
     val remainingLockoutSeconds: Long = 0L,
     val signingKeys: List<SigningKey> = emptyList(),
     val posTrustedKeyAttestation: PosTrustedKeyAttestation? = null,
+    val isCheckingPosTrustedKey: Boolean = false,
+    val posTrustedKeyLiveVerified: Boolean = false,
+    val posTrustedKeyLiveError: String? = null,
     // Error dan pesan feedback dekat konteks tindakan (tidak pernah memuat secret/PIN).
     val errorMessage: String? = null,
     val errorField: String? = null,

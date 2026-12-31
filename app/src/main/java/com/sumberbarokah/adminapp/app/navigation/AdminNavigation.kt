@@ -136,6 +136,7 @@ enum class AppDestination(
     LICENSES(isTopLevel = false),
     AUDIT(isTopLevel = false),
     BACKUP(isTopLevel = false),
+    SECURITY_SETTINGS(isTopLevel = false),
     ;
 
     val parentTab: MainTab
@@ -144,7 +145,7 @@ enum class AppDestination(
             ACTIVATION -> MainTab.ACTIVATION
             MASTER_DATA, PRODUCTS, TENANTS, DEVICES, PLANS -> MainTab.MASTER_DATA
             SUBSCRIPTIONS_HUB, SUBSCRIPTIONS, PAYMENTS -> MainTab.SUBSCRIPTIONS
-            MORE, CREDITS, LICENSES, AUDIT, BACKUP -> MainTab.MORE
+            MORE, CREDITS, LICENSES, AUDIT, BACKUP, SECURITY_SETTINGS -> MainTab.MORE
         }
 }
 
