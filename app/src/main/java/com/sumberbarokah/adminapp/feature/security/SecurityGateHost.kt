@@ -210,6 +210,8 @@ fun SecurityGateHost(
                     onChangePin = viewModel::submitChangePin,
                     onRequestGenerateNewKey = viewModel::requestGenerateNewKey,
                     onRequestKeyAction = viewModel::requestKeyLifecycleAction,
+                    onRequestVerifyPosTrustedKey = viewModel::requestVerifyPosTrustedKey,
+                    onRequestClearPosTrustedKey = viewModel::requestClearPosTrustedKey,
                     onExportPublicKey = viewModel::exportPublicKey,
                     onDismissExportedPublicKey = viewModel::dismissExportedPublicKey,
                     onConfirmPendingKeyAction = viewModel::confirmPendingKeyAction,

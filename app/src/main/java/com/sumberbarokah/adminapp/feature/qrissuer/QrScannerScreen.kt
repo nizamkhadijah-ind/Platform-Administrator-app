@@ -955,6 +955,7 @@ private fun QrScanPreviewPane(
             if (preview.canonicalProductId == PlatformProductIds.POS_PARFUM &&
                 preview.status == QrValidationStatus.VALID
             ) {
+                PosSixStageStatusCard(preview = preview, uiState = uiState)
                 PosQrBindingSection(
                     uiState = uiState,
                     onRegisterAndBindPos = onRegisterAndBindPos,
@@ -1929,6 +1930,100 @@ private fun QrValidationStatusCard(preview: QrScanPreview) {
                     color = visual.contentColor,
                 )
             }
+            if (preview.status == QrValidationStatus.VALID) {
+                Text(
+                    text = stringResource(id = R.string.qr_status_request_only_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = visual.contentColor,
+                    modifier = Modifier.testTag("qr_validation_request_only_note"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosSixStageStatusCard(
+    preview: QrScanPreview,
+    uiState: QrScannerUiState,
+) {
+    val stage1 = "Valid (${preview.protocol?.name ?: "POS"})"
+    val stage2 = resolveAdapterStatusLabel(preview = preview, uiState = uiState)
+    val stage3 = when {
+        uiState.isInspectingPosBinding -> "Memeriksa tenant…"
+        uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
+            "Diblokir: ${uiState.posBindingErrorMessage ?: "Produk/adapter belum aktif"}"
+        uiState.posBindingResult != null ->
+            "Terdaftar (${uiState.posBindingResult.tenantStatus.name})"
+        uiState.posBindingInspection?.existingTenant != null ->
+            "Terdaftar (${uiState.posBindingInspection.existingTenant.status.name})"
+        uiState.posBindingInspection?.needsTenantRegistration == true ->
+            "Belum terdaftar (perlu registrasi)"
+        uiState.posBindingErrorMessage != null ->
+            "Diblokir: ${uiState.posBindingErrorMessage}"
+        else -> "Menunggu pemeriksaan"
+    }
+    val stage4 = when {
+        uiState.isInspectingPosBinding -> "Memeriksa perangkat…"
+        uiState.posBindingErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
+            "Tertunda (diblokir di tahap integrasi produk)"
+        uiState.posBindingResult != null ->
+            "Terikat (${uiState.posBindingResult.device.status.name})"
+        uiState.posBindingInspection?.existingDevice != null ->
+            "Terikat (${uiState.posBindingInspection.existingDevice.status.name})"
+        uiState.posBindingInspection?.needsDeviceRegistration == true ->
+            "Belum terikat (akan berstatus PENDING)"
+        uiState.posBindingErrorMessage != null ->
+            "Diblokir: ${uiState.posBindingErrorMessage}"
+        else -> "Menunggu pemeriksaan"
+    }
+    val stage5 = when {
+        uiState.isCheckingPosReadiness -> "Memeriksa kesiapan penerbitan…"
+        uiState.posReadiness != null -> "Siap diterbitkan (sequence #${uiState.posReadiness.nextSequence})"
+        uiState.posReadinessErrorMessage != null -> "Diblokir: ${uiState.posReadinessErrorMessage}"
+        uiState.posBindingErrorMessage != null -> "Belum siap (binding/produk diblokir)"
+        else -> "Belum siap"
+    }
+    val issuedQr = uiState.posIssuedQr
+    val stage6 = when {
+        uiState.isIssuingPosQr -> "Menandatangani & menyimpan lisensi…"
+        issuedQr != null ->
+            if (issuedQr.isIdempotentRetry) {
+                "Idempotent retry — tersimpan (sequence #${issuedQr.sequenceNumber})"
+            } else {
+                "Berhasil ditandatangani & tersimpan (sequence #${issuedQr.sequenceNumber})"
+            }
+        uiState.posIssuanceErrorMessage != null -> "Gagal: ${uiState.posIssuanceErrorMessage}"
+        else -> "Belum dijalankan"
+    }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("qr_pos_six_stage_status_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Status Proses Aktivasi POS (6 Tahap)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            QrSummaryRow(label = "1. Validitas QR Request", value = stage1, valueTag = "qr_stage_request")
+            QrSummaryRow(label = "2. Status Integrasi Produk", value = stage2, valueTag = "qr_stage_product")
+            QrSummaryRow(label = "3. Registrasi / Resolve Tenant", value = stage3, valueTag = "qr_stage_tenant")
+            QrSummaryRow(label = "4. Binding Perangkat", value = stage4, valueTag = "qr_stage_device")
+            QrSummaryRow(label = "5. Kesiapan Penerbitan QR Response", value = stage5, valueTag = "qr_stage_readiness")
+            QrSummaryRow(label = "6. Signing & Penyimpanan Issuance", value = stage6, valueTag = "qr_stage_issuance")
         }
     }
 }
@@ -1989,10 +2084,15 @@ private fun resolveAdapterStatusLabel(
             uiState.posReadinessErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ||
             uiState.posIssuanceErrorCode == DomainErrorCode.ADAPTER_UNAVAILABLE ->
             stringResource(id = R.string.qr_adapter_status_disabled)
-        uiState.posReadinessErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ->
+        uiState.posReadinessErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ||
+            uiState.posIssuanceErrorCode == DomainErrorCode.SIGNING_UNAVAILABLE ->
             stringResource(id = R.string.qr_adapter_status_enabled_key_pending)
-        else ->
+        uiState.isInspectingPosBinding || uiState.isCheckingPosReadiness ->
+            stringResource(id = R.string.qr_adapter_status_checking)
+        uiState.posReadiness != null || uiState.posIssuedQr != null ->
             stringResource(id = R.string.qr_adapter_status_enabled)
+        else ->
+            stringResource(id = R.string.qr_adapter_status_checking)
     }
     else -> stringResource(id = R.string.qr_value_unavailable)
 }

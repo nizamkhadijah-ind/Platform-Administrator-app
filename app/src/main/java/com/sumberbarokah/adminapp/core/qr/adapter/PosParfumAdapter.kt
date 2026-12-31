@@ -165,7 +165,8 @@ class PosParfumAdapter(
 
         val normalizedCatalogVersion = context.catalogMetadata?.catalogVersion?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedCatalogSha = context.catalogMetadata?.catalogAssetSha256?.trim()?.takeIf { it.isNotEmpty() }
-        val normalizedCatalogKey = context.catalogMetadata?.catalogKeyB64?.trim()?.takeIf { it.isNotEmpty() }
+        // Plaintext catalog_key_b64 sudah ditolak di atas; selalu kirim null.
+        val normalizedCatalogKey: String? = null
 
         val payload = try {
             PosQrResponsePayload(
@@ -384,6 +385,7 @@ class PosParfumAdapter(
                     signatureBase64Url = licenseRecord.signature,
                     payloadDigest = digest,
                     posPayload = decodedV2.decoded.basePayload,
+                    catalogEnvelope = decodedV2.decoded.envelope,
                 ),
             )
         }

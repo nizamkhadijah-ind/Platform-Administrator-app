@@ -2,6 +2,7 @@ package com.sumberbarokah.adminapp.feature.security
 
 import com.sumberbarokah.adminapp.core.security.AdminSessionState
 import com.sumberbarokah.adminapp.core.security.BiometricAvailability
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyAttestation
 import com.sumberbarokah.adminapp.domain.model.AdministratorDeviceStatus
 import com.sumberbarokah.adminapp.domain.model.PublicKeyExport
 import com.sumberbarokah.adminapp.domain.model.SigningKey
@@ -16,11 +17,20 @@ sealed interface PendingKeyAction {
         val keyId: String,
         val action: SigningKeyLifecycleAction,
     ) : PendingKeyAction
+
+    data class VerifyPosTrustedKey(
+        val posKeyId: String,
+        val posPublicKeyPemOrSpkiB64: String,
+        val posFingerprintSha256: String,
+    ) : PendingKeyAction
+
+    data object ClearPosTrustedKey : PendingKeyAction
 }
 
 /**
  * State UI immutable untuk seluruh alur keamanan T04:
- * bootstrap pertama kali, App Lock, recovery info, ubah PIN, dan metadata signing key.
+ * bootstrap pertama kali, App Lock, recovery info, ubah PIN, metadata signing key,
+ * dan status verifikasi trusted public key POS.
  */
 data class SecurityUiState(
     val sessionState: AdminSessionState = AdminSessionState.Loading,
@@ -33,6 +43,7 @@ data class SecurityUiState(
     val lockoutUntilEpochMs: Long? = null,
     val remainingLockoutSeconds: Long = 0L,
     val signingKeys: List<SigningKey> = emptyList(),
+    val posTrustedKeyAttestation: PosTrustedKeyAttestation? = null,
     // Error dan pesan feedback dekat konteks tindakan (tidak pernah memuat secret/PIN).
     val errorMessage: String? = null,
     val errorField: String? = null,

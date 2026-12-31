@@ -52,13 +52,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.R
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningContract
 import com.sumberbarokah.adminapp.core.ui.theme.AdminErrorContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfoContainer
@@ -80,6 +83,8 @@ fun SecuritySettingsScreen(
     onChangePin: (currentPin: String, newPin: String, newPinConfirmation: String) -> Unit,
     onRequestGenerateNewKey: () -> Unit,
     onRequestKeyAction: (keyId: String, action: SigningKeyLifecycleAction) -> Unit,
+    onRequestVerifyPosTrustedKey: (posKeyId: String, posPublicKeyPemOrSpkiB64: String, posFingerprintSha256: String) -> Unit,
+    onRequestClearPosTrustedKey: () -> Unit,
     onExportPublicKey: (keyId: String) -> Unit,
     onDismissExportedPublicKey: () -> Unit,
     onConfirmPendingKeyAction: (currentPin: String, reason: String) -> Unit,
@@ -407,6 +412,13 @@ fun SecuritySettingsScreen(
                         }
                     }
                 }
+
+                // Provisioning & verifikasi trusted public key POS Parfum
+                PosTrustedKeyProvisioningCard(
+                    uiState = uiState,
+                    onVerify = onRequestVerifyPosTrustedKey,
+                    onClear = onRequestClearPosTrustedKey,
+                )
             }
         }
     }
@@ -559,10 +571,169 @@ private fun SigningKeyMetadataRow(
 }
 
 @Composable
+private fun PosTrustedKeyProvisioningCard(
+    uiState: SecurityUiState,
+    onVerify: (posKeyId: String, posPublicKeyPemOrSpkiB64: String, posFingerprintSha256: String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val attestation = uiState.posTrustedKeyAttestation
+    val activeKeyId = uiState.activeSigningKeyId
+    val keyMatchesActive = attestation != null && activeKeyId != null && attestation.keyId == activeKeyId
+
+    var posKeyId by remember(activeKeyId) { mutableStateOf(attestation?.keyId ?: activeKeyId.orEmpty()) }
+    var posPublicKey by remember { mutableStateOf("") }
+    var posFingerprint by remember { mutableStateOf("") }
+
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("security_pos_trusted_key_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(id = R.string.security_pos_trusted_key_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(id = R.string.security_pos_trusted_key_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = AdminWarningContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = PosTrustedKeyProvisioningContract.posRebuildWarning(activeKeyId),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AdminWarning,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+            val (statusText, statusBg, statusFg) = when {
+                attestation == null -> Triple(
+                    stringResource(id = R.string.security_pos_trusted_key_not_verified),
+                    AdminErrorContainer,
+                    MaterialTheme.colorScheme.error,
+                )
+                !keyMatchesActive -> Triple(
+                    "${stringResource(id = R.string.security_pos_trusted_key_mismatch)} (POS: ${attestation.keyId}, Admin aktif: ${activeKeyId ?: "-"})",
+                    AdminWarningContainer,
+                    AdminWarning,
+                )
+                else -> Triple(
+                    "${stringResource(id = R.string.security_pos_trusted_key_verified)} — ${attestation.keyId}",
+                    AdminSuccessContainer,
+                    AdminSuccess,
+                )
+            }
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = statusBg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("security_pos_trusted_key_status"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(text = statusText, style = MaterialTheme.typography.bodySmall, color = statusFg)
+                    if (attestation != null) {
+                        Text(
+                            text = "Algoritma: ${attestation.algorithm} • Format: ${attestation.keyFormat}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusFg,
+                        )
+                        Text(
+                            text = "Fingerprint: ${attestation.fingerprintSha256}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = statusFg,
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = posKeyId,
+                onValueChange = { posKeyId = it },
+                label = { Text("key_id yang tertanam di POS") },
+                singleLine = true,
+                enabled = !uiState.isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pos_trusted_key_id_input"),
+            )
+            OutlinedTextField(
+                value = posPublicKey,
+                onValueChange = { posPublicKey = it },
+                label = { Text("Public Key POS (X.509 SPKI PEM / Base64)") },
+                minLines = 2,
+                maxLines = 4,
+                enabled = !uiState.isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pos_trusted_key_spki_input"),
+            )
+            OutlinedTextField(
+                value = posFingerprint,
+                onValueChange = { posFingerprint = it },
+                label = { Text("Fingerprint SHA-256 (64 hex)") },
+                singleLine = true,
+                enabled = !uiState.isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pos_trusted_key_fingerprint_input"),
+            )
+            Button(
+                onClick = { onVerify(posKeyId, posPublicKey, posFingerprint) },
+                enabled = !uiState.isSubmitting &&
+                    posKeyId.isNotBlank() &&
+                    posPublicKey.isNotBlank() &&
+                    posFingerprint.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("pos_trusted_key_verify_button"),
+            ) {
+                Text(stringResource(id = R.string.security_pos_trusted_key_verify_button))
+            }
+            if (attestation != null) {
+                OutlinedButton(
+                    onClick = onClear,
+                    enabled = !uiState.isSubmitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pos_trusted_key_clear_button"),
+                ) {
+                    Text(stringResource(id = R.string.security_pos_trusted_key_clear_button))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PublicKeyExportDialog(
     export: PublicKeyExport,
     onDismiss: () -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
+    var copiedLabel by remember(export.keyId) { mutableStateOf<String?>(null) }
+    val spkiBase64 = remember(export.publicKeyPem) {
+        PosTrustedKeyProvisioningContract.normalizeSpkiBase64(export.publicKeyPem)
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(id = R.string.security_public_key_dialog_title)) },
@@ -576,11 +747,39 @@ private fun PublicKeyExportDialog(
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
+                    text = "Algoritma POS: ${PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM} (${PosTrustedKeyProvisioningContract.REQUIRED_CURVE_LABEL})",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = "Format: ${PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = AdminWarningContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = PosTrustedKeyProvisioningContract.posRebuildWarning(export.keyId),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AdminWarning,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+                Text(
                     text = "Fingerprint SHA-256:",
                     style = MaterialTheme.typography.labelMedium,
                 )
                 Text(
                     text = export.publicKeyFingerprint,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+                Text(
+                    text = "Public Key (X.509 SPKI Base64 satu baris):",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    text = spkiBase64,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
                 Text(
@@ -591,6 +790,49 @@ private fun PublicKeyExportDialog(
                     text = export.publicKeyPem,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(spkiBase64))
+                        copiedLabel = "SPKI Base64"
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("copy_public_key_spki_button"),
+                ) {
+                    Text(stringResource(id = R.string.security_copy_spki_button))
+                }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(export.publicKeyPem))
+                        copiedLabel = "PEM"
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("copy_public_key_pem_button"),
+                ) {
+                    Text(stringResource(id = R.string.security_copy_pem_button))
+                }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(export.publicKeyFingerprint))
+                        copiedLabel = "Fingerprint SHA-256"
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("copy_public_key_fingerprint_button"),
+                ) {
+                    Text(stringResource(id = R.string.security_copy_fingerprint_button))
+                }
+                copiedLabel?.let { label ->
+                    Text(
+                        text = stringResource(id = R.string.security_copied_notice, label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AdminSuccess,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -615,7 +857,8 @@ private fun KeyActionReauthDialog(
 ) {
     var pin by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
-    val requiresReason = pendingAction is PendingKeyAction.ChangeLifecycle
+    val requiresReason = pendingAction is PendingKeyAction.ChangeLifecycle ||
+        pendingAction is PendingKeyAction.ClearPosTrustedKey
     val titleRes = when (pendingAction) {
         PendingKeyAction.GenerateNewKey -> R.string.security_reauth_generate_key_title
         is PendingKeyAction.ChangeLifecycle -> when (pendingAction.action) {
@@ -623,6 +866,8 @@ private fun KeyActionReauthDialog(
             SigningKeyLifecycleAction.RETIRE -> R.string.security_reauth_retire_key_title
             SigningKeyLifecycleAction.REVOKE -> R.string.security_reauth_revoke_key_title
         }
+        is PendingKeyAction.VerifyPosTrustedKey -> R.string.security_reauth_verify_pos_key_title
+        PendingKeyAction.ClearPosTrustedKey -> R.string.security_reauth_clear_pos_key_title
     }
 
     AlertDialog(

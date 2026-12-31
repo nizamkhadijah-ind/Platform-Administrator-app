@@ -9,12 +9,30 @@ import com.sumberbarokah.adminapp.domain.model.Product
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditMetadataValidator
 import com.sumberbarokah.adminapp.domain.usecase.common.ProductValidator
 
+data class PosActivationPrerequisites(
+    val contractVerified: Boolean,
+    val adapterRegisteredAndEnabled: Boolean,
+    val activeSigningKeyAvailable: Boolean,
+    val trustedKeyVerifiedForPos: Boolean,
+    val blockerDetail: String? = null,
+) {
+    val allSatisfied: Boolean
+        get() = contractVerified &&
+            adapterRegisteredAndEnabled &&
+            activeSigningKeyAvailable &&
+            trustedKeyVerifiedForPos
+}
+
+fun interface PosActivationPrerequisiteEvaluator {
+    suspend fun evaluate(product: Product): PosActivationPrerequisites
+}
+
 /**
- * Aturan domain tambahan Product Registry (T05):
+ * Aturan domain tambahan Product Registry (T05 / perbaikan gate POS):
  * - Memisahkan status produk (`ProductStatus`) dari kesiapan integrasi (`IntegrationStatus`).
  * - Mengunci `LAUNDRY_MANAGEMENT` tetap `DISABLED_PENDING_CONTRACT`.
- * - Melarang `ENABLED` pada `POS_PARFUM` maupun adapter lain di T05 sebelum kontrak &
- *   format kriptografi diverifikasi.
+ * - Mengizinkan `ENABLED` pada `POS_PARFUM` hanya bila seluruh prasyarat verifikasi terpenuhi
+ *   (kontrak terverifikasi, adapter aktif, signing key aktif tersedia, trusted public key POS cocok).
  */
 object ProductRegistryPolicy {
 
@@ -33,7 +51,10 @@ object ProductRegistryPolicy {
     fun normalizeOptionalText(raw: String?): String? =
         raw?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun validateProductDraft(product: Product): DomainResult<Product> {
+    fun validateProductDraft(
+        product: Product,
+        posPrerequisites: PosActivationPrerequisites? = null,
+    ): DomainResult<Product> {
         val normalized = product.copy(
             productId = product.productId.trim().uppercase(),
             name = product.name.trim(),
@@ -73,9 +94,10 @@ object ProductRegistryPolicy {
             }
         }
 
-        val integrationCheck = validateIntegrationStatus(
+        val integrationCheck = validateIntegrationStatusWithPrerequisites(
             productId = normalized.productId,
             requestedStatus = normalized.integrationStatus,
+            posPrerequisites = posPrerequisites,
         )
         if (integrationCheck is DomainResult.Failure) return integrationCheck
 
@@ -98,6 +120,16 @@ object ProductRegistryPolicy {
     fun validateIntegrationStatus(
         productId: String,
         requestedStatus: IntegrationStatus,
+    ): DomainResult<Unit> = validateIntegrationStatusWithPrerequisites(
+        productId = productId,
+        requestedStatus = requestedStatus,
+        posPrerequisites = null,
+    )
+
+    fun validateIntegrationStatusWithPrerequisites(
+        productId: String,
+        requestedStatus: IntegrationStatus,
+        posPrerequisites: PosActivationPrerequisites?,
     ): DomainResult<Unit> {
         if (productId == PlatformProductIds.LAUNDRY_MANAGEMENT &&
             requestedStatus != IntegrationStatus.DISABLED_PENDING_CONTRACT
@@ -113,13 +145,54 @@ object ProductRegistryPolicy {
         if (productId == PlatformProductIds.POS_PARFUM &&
             requestedStatus == IntegrationStatus.ENABLED
         ) {
-            return DomainResult.Failure(
-                DomainError(
-                    code = DomainErrorCode.ADAPTER_UNAVAILABLE,
-                    message = "Adapter POS_PARFUM belum dapat diaktifkan sebelum kontrak aktual dan format kriptografi diverifikasi.",
-                    field = "integrationStatus",
-                ),
-            )
+            val prereq = posPrerequisites
+                ?: return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.ADAPTER_UNAVAILABLE,
+                        message = "Adapter POS_PARFUM belum dapat diaktifkan sebelum kontrak aktual, signing key aktif, dan trusted public key POS diverifikasi.",
+                        field = "integrationStatus",
+                    ),
+                )
+            if (!prereq.adapterRegisteredAndEnabled) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.ADAPTER_UNAVAILABLE,
+                        message = "Adapter pos_parfum belum terdaftar atau belum aktif pada runtime Admin App.",
+                        field = "integrationStatus",
+                    ),
+                )
+            }
+            if (!prereq.activeSigningKeyAvailable) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.ADAPTER_UNAVAILABLE,
+                        message = prereq.blockerDetail
+                            ?: "Signing key aktif Administrator belum tersedia di Android Keystore perangkat ini.",
+                        field = "integrationStatus",
+                    ),
+                )
+            }
+            if (!prereq.trustedKeyVerifiedForPos) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.ADAPTER_UNAVAILABLE,
+                        message = prereq.blockerDetail
+                            ?: "Trusted public key POS belum cocok dengan signing key aktif Administrator. Periksa pinning adm-a88d1f1c78ca / rebuild POS.",
+                        field = "integrationStatus",
+                    ),
+                )
+            }
+            if (!prereq.contractVerified) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.ADAPTER_UNAVAILABLE,
+                        message = prereq.blockerDetail
+                            ?: "Kontrak QR POS belum terverifikasi terhadap jalur build RELEASE Pos-parfum-refil.",
+                        field = "integrationStatus",
+                    ),
+                )
+            }
+            return DomainResult.Success(Unit)
         }
         if (requestedStatus == IntegrationStatus.ENABLED) {
             return DomainResult.Failure(

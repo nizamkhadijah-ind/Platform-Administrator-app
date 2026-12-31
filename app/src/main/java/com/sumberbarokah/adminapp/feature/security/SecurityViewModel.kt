@@ -5,17 +5,20 @@ import androidx.lifecycle.viewModelScope
 import com.sumberbarokah.adminapp.core.security.AdminSessionState
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.core.security.BiometricAvailability
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyAttestationStore
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.PinVerificationResult
 import com.sumberbarokah.adminapp.domain.model.SigningKeyLifecycleAction
 import com.sumberbarokah.adminapp.domain.usecase.security.BootstrapAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ChangeAdministratorPinUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningPublicKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GenerateSigningKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GetAdministratorSetupStateUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ManageSigningKeyLifecycleUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ObserveSigningKeysUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
+import com.sumberbarokah.adminapp.domain.usecase.security.RecordPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.UnlockAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyReauthenticationUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,6 +47,9 @@ class SecurityViewModel @Inject constructor(
     private val generateSigningKeyUseCase: GenerateSigningKeyUseCase,
     private val manageSigningKeyLifecycleUseCase: ManageSigningKeyLifecycleUseCase,
     private val exportSigningPublicKeyUseCase: ExportSigningPublicKeyUseCase,
+    private val posTrustedKeyAttestationStore: PosTrustedKeyAttestationStore,
+    private val recordPosTrustedKeyAttestationUseCase: RecordPosTrustedKeyAttestationUseCase,
+    private val clearPosTrustedKeyAttestationUseCase: ClearPosTrustedKeyAttestationUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -55,6 +61,11 @@ class SecurityViewModel @Inject constructor(
         observeSecuritySession()
         observeSetupState()
         observeSigningKeys()
+        refreshPosTrustedKeyAttestation()
+    }
+
+    private fun refreshPosTrustedKeyAttestation() {
+        _uiState.update { it.copy(posTrustedKeyAttestation = posTrustedKeyAttestationStore.load()) }
     }
 
     private fun observeSecuritySession() {
@@ -297,6 +308,7 @@ class SecurityViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 showSecuritySettings = true,
+                posTrustedKeyAttestation = posTrustedKeyAttestationStore.load(),
                 pinChangeErrorMessage = null,
                 pinChangeErrorField = null,
                 pinChangeSuccessMessage = null,
@@ -398,6 +410,36 @@ class SecurityViewModel @Inject constructor(
         }
     }
 
+    fun requestVerifyPosTrustedKey(
+        posKeyId: String,
+        posPublicKeyPemOrSpkiB64: String,
+        posFingerprintSha256: String,
+    ) {
+        _uiState.update {
+            it.copy(
+                pendingKeyAction = PendingKeyAction.VerifyPosTrustedKey(
+                    posKeyId = posKeyId,
+                    posPublicKeyPemOrSpkiB64 = posPublicKeyPemOrSpkiB64,
+                    posFingerprintSha256 = posFingerprintSha256,
+                ),
+                reauthDialogError = null,
+                keyActionErrorMessage = null,
+                keyActionSuccessMessage = null,
+            )
+        }
+    }
+
+    fun requestClearPosTrustedKey() {
+        _uiState.update {
+            it.copy(
+                pendingKeyAction = PendingKeyAction.ClearPosTrustedKey,
+                reauthDialogError = null,
+                keyActionErrorMessage = null,
+                keyActionSuccessMessage = null,
+            )
+        }
+    }
+
     fun dismissPendingKeyAction() {
         _uiState.update { it.copy(pendingKeyAction = null, reauthDialogError = null) }
     }
@@ -454,16 +496,56 @@ class SecurityViewModel @Inject constructor(
                 }
 
                 authManager.storeReauthProof(proof)
-                val execResult = try {
+                val execResult: DomainResult<String> = try {
                     withContext(Dispatchers.IO) {
                         when (action) {
-                            PendingKeyAction.GenerateNewKey -> generateSigningKeyUseCase(reauthProof = proof)
-                            is PendingKeyAction.ChangeLifecycle -> manageSigningKeyLifecycleUseCase(
-                                keyId = action.keyId,
-                                action = action.action,
-                                reason = reason,
-                                reauthProof = proof,
-                            )
+                            PendingKeyAction.GenerateNewKey ->
+                                when (val res = generateSigningKeyUseCase(reauthProof = proof)) {
+                                    is DomainResult.Success -> DomainResult.Success(
+                                        "Signing key baru (${res.value.keyId}) dibuat di Keystore (status PENDING).",
+                                    )
+                                    is DomainResult.Failure -> res
+                                }
+                            is PendingKeyAction.ChangeLifecycle ->
+                                when (
+                                    val res = manageSigningKeyLifecycleUseCase(
+                                        keyId = action.keyId,
+                                        action = action.action,
+                                        reason = reason,
+                                        reauthProof = proof,
+                                    )
+                                ) {
+                                    is DomainResult.Success -> DomainResult.Success(
+                                        "Status key ${res.value.keyId} diperbarui menjadi ${res.value.status.name}.",
+                                    )
+                                    is DomainResult.Failure -> res
+                                }
+                            is PendingKeyAction.VerifyPosTrustedKey ->
+                                when (
+                                    val res = recordPosTrustedKeyAttestationUseCase(
+                                        reauthProof = proof,
+                                        posEmbeddedKeyId = action.posKeyId,
+                                        posEmbeddedPublicKeyPemOrSpkiB64 = action.posPublicKeyPemOrSpkiB64,
+                                        posEmbeddedFingerprintSha256 = action.posFingerprintSha256,
+                                    )
+                                ) {
+                                    is DomainResult.Success -> DomainResult.Success(
+                                        "Trusted public key POS (${res.value.keyId}) terverifikasi dan tersimpan.",
+                                    )
+                                    is DomainResult.Failure -> res
+                                }
+                            PendingKeyAction.ClearPosTrustedKey ->
+                                when (
+                                    val res = clearPosTrustedKeyAttestationUseCase(
+                                        reauthProof = proof,
+                                        reason = reason,
+                                    )
+                                ) {
+                                    is DomainResult.Success -> DomainResult.Success(
+                                        "Catatan verifikasi trusted public key POS dicabut (kembali fail-closed).",
+                                    )
+                                    is DomainResult.Failure -> res
+                                }
                         }
                     }
                 } finally {
@@ -472,18 +554,13 @@ class SecurityViewModel @Inject constructor(
 
                 when (execResult) {
                     is DomainResult.Success -> {
-                        val msg = when (action) {
-                            PendingKeyAction.GenerateNewKey ->
-                                "Signing key baru (${execResult.value.keyId}) dibuat di Keystore (status PENDING)."
-                            is PendingKeyAction.ChangeLifecycle ->
-                                "Status key ${execResult.value.keyId} diperbarui menjadi ${execResult.value.status.name}."
-                        }
+                        refreshPosTrustedKeyAttestation()
                         _uiState.update {
                             it.copy(
                                 isSubmitting = false,
                                 pendingKeyAction = null,
                                 reauthDialogError = null,
-                                keyActionSuccessMessage = msg,
+                                keyActionSuccessMessage = execResult.value,
                             )
                         }
                     }

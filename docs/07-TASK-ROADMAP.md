@@ -228,9 +228,10 @@
 - Plan/entitlement change hanya memengaruhi issuance baru; snapshot lama immutable.
 - Signing failure atau audit/commit failure rollback dan tidak menghasilkan QR sukses.
 - Suspend/revoke lisensi memiliki alasan, autentikasi ulang, audit, dan status history yang dapat ditelusuri.
-- POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature dan provisioning trusted SPKI public key POS yang terverifikasi (`PosTrustedKeyProvisioningGate`).
-- Pada milestone M7-04B dan M7-04C, `PosQrResponseCodec` (`POSQR-RES|v1|` length-prefixed UTF-8 16+3 fields), `SigningService.signPosCanonicalResponse` (`SHA256withECDSA` DER + X.509 SPKI), `BindPosTenantAndDeviceFromQrUseCase` (registrasi/resolve tenant & device atomik dari `POSQR-REQ|v1|` tervalidasi dengan kuota `max_devices`, idempotensi, dan penolakan `SUSPENDED`/`REVOKED`), dan `IssuePosQrResponseUseCase` atomik diimplementasikan fail-closed dengan blokir eksplisit jika adapter belum `ENABLED` atau trusted key POS belum ter-provision.
-- Laundry adapter tetap disabled; tidak ada issuance Laundry.
+- POS adapter tidak diaktifkan untuk produksi tanpa kontrak byte/signature dan provisioning trusted SPKI public key POS yang terverifikasi (`VerifiedPosTrustedKeyProvisioningGate` + `PosActivationPrerequisites`).
+- Pada milestone M7-04B/C dan perbaikan audit end-to-end: `PosQrResponseCodec` (`POSQR-RES|v1|` tanpa plaintext `catalog_key_b64`), `PosCatalogKeyEnvelopeCodec` (`POSQR-RES|v2|` terenkripsi), `SigningService.signPosCanonicalResponse` (`SHA256withECDSA` DER + X.509 SPKI), `BindPosTenantAndDeviceFromQrUseCase` (strict `POSQR-REQ|v2|` + audit mismatch key perangkat), `IssuePosQrResponseUseCase` (digest 17 field v2 konsisten dengan `PosParfumAdapter` + rekonstruksi `catalogEnvelope` pada retry), serta `VerifiedPosTrustedKeyProvisioningGate` (attestation publik persisten + self-test) telah diimplementasikan fail-closed.
+- **[TERHALANG MENUNGGU PERUBAHAN POS]:** `ProductRegistryPolicy` menahan `POS_PARFUM` tetap `DISABLED_PENDING_CONTRACT` sampai jalur RELEASE `Pos-parfum-refil` (`CreateQrLicenseRequestUseCase`, `PosQrDeviceKeyStore`, `catalogMetadataProvider`, serta kecocokan/rebuild key tertanam `adm-a88d1f1c78ca`) diverifikasi langsung.
+- Laundry adapter tetap disabled (`DISABLED_PENDING_CONTRACT`); tidak ada issuance Laundry.
 **Tes:** TC-11.
 
 ### T12 — QR Issuer UI and Camera Flow
@@ -245,7 +246,8 @@
 - Ringkasan produk/tenant/device/challenge/status tampil sebelum keputusan.
 - Request expired/replay/malformed/binding mismatch ditolak.
 - Adapter nonaktif menampilkan status dan tidak menawarkan penerbitan.
-- Untuk `POS_PARFUM` yang valid (M7-04C & M7-04B), UI menampilkan status binding tenant (`centralBusinessId` vs `tenant_id` POS), registrasi/resolve tenant + binding perangkat tanpa input bebas `tenant_id`/`device_id`, otorisasi perangkat `PENDING` via re-autentikasi PIN sesuai kuota `max_devices`, serta QR Response bitmap (`QrCodeBitmapEncoder`) dan wire `POSQR-RES|v1|` yang dapat disalin hanya setelah gerbang fail-closed, re-autentikasi PIN, signing, dan commit atomik berhasil.
+- UI memisahkan secara eksplisit 6 status: (1) validitas QR Request, (2) status integrasi produk, (3) registrasi/resolve tenant, (4) binding perangkat, (5) kesiapan penerbitan QR Response, dan (6) hasil signing & penyimpanan issuance; "QR valid" tidak boleh tampil seolah aktivasi selesai.
+- Untuk `POS_PARFUM` yang valid (M7-04C & M7-04B), UI menampilkan status binding tenant (`centralBusinessId` vs `tenant_id` POS), registrasi/resolve tenant + binding perangkat tanpa input bebas `tenant_id`/`device_id`, otorisasi perangkat `PENDING` via re-autentikasi PIN sesuai kuota `max_devices`, serta QR Response bitmap (`QrCodeBitmapEncoder`) dan wire yang dapat disalin hanya setelah gerbang fail-closed, re-autentikasi PIN, signing, dan commit atomik berhasil.
 - QR Response hanya tampil setelah transaksi dan signing berhasil.
 - Kamera tidak tersedia/izin ditolak memiliki fallback error yang jelas.
 **Tes:** TC-12.

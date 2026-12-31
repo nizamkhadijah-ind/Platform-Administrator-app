@@ -295,7 +295,10 @@ class IssuePosQrResponseUseCase(
     companion object {
         const val AUDIT_ACTION_POS_QR_ISSUED = LicenseAuditActions.LICENSE_ISSUED
 
-        private val digestAdapter = LaundryAdapter()
+        private val laundryDigestAdapter = LaundryAdapter()
+        private val posDigestAdapter = PosParfumAdapter(
+            posTrustedKeyProvisioningGate = com.sumberbarokah.adminapp.core.security.PendingPosTrustedKeyProvisioningGate(),
+        )
 
         internal fun isSubscriptionEntitledAt(subscription: Subscription, nowEpochMs: Long): Boolean =
             LicenseCore.isSubscriptionEntitledAt(subscription, nowEpochMs)
@@ -307,9 +310,13 @@ class IssuePosQrResponseUseCase(
             LicenseCore.extractEntitlementTokens(entitlements)
 
         internal fun computeRequestDigest(request: ParsedQrRequest): String =
-            digestAdapter.computeRequestDigest(request)
+            if (request.canonicalProductId == com.sumberbarokah.adminapp.domain.model.PlatformProductIds.POS_PARFUM) {
+                posDigestAdapter.computeRequestDigest(request)
+            } else {
+                laundryDigestAdapter.computeRequestDigest(request)
+            }
 
         internal fun computeChallengeDigest(challengeId: String): String =
-            digestAdapter.computeChallengeDigest(challengeId)
+            posDigestAdapter.computeChallengeDigest(challengeId)
     }
 }

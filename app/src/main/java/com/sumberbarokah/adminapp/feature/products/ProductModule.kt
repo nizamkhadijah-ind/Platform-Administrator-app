@@ -1,11 +1,18 @@
 package com.sumberbarokah.adminapp.feature.products
 
+import com.sumberbarokah.adminapp.core.qr.adapter.PosParfumAdapter
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
+import com.sumberbarokah.adminapp.core.security.SigningService
+import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.repository.ProductRepository
+import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
 import com.sumberbarokah.adminapp.domain.service.AuditService
 import com.sumberbarokah.adminapp.domain.usecase.product.CreateProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.DeleteProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.GetProductDetailUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ObserveProductsUseCase
+import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisiteEvaluator
+import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisites
 import com.sumberbarokah.adminapp.domain.usecase.product.SetProductStatusUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.UpdateProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ValidateProductForQrUseCase
@@ -48,12 +55,53 @@ object ProductModule {
     )
 
     @Provides
+    fun providePosActivationPrerequisiteEvaluator(
+        signingKeyRepository: SigningKeyRepository,
+        signingService: SigningService,
+        posTrustedKeyProvisioningGate: PosTrustedKeyProvisioningGate,
+    ): PosActivationPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator { product ->
+        val adapterMatches = product.adapterKey == PosParfumAdapter.ADAPTER_KEY
+        val activeKey = when (
+            val res = signingKeyRepository.getByStatus(com.sumberbarokah.adminapp.domain.model.SigningKeyStatus.ACTIVE)
+        ) {
+            is DomainResult.Success -> res.value.firstOrNull {
+                it.keyRole == com.sumberbarokah.adminapp.domain.model.SigningKeyRole.ADMIN_SIGNING
+            }
+            is DomainResult.Failure -> null
+        }
+        val activeKeyAlias = activeKey?.keystoreAlias?.takeIf { it.isNotBlank() }
+        val activeKeyAvailable = activeKey != null && activeKeyAlias != null && signingService.isKeyAvailable(activeKeyAlias)
+        val trustedGateResult = if (activeKeyAvailable && activeKey != null) {
+            posTrustedKeyProvisioningGate.verifyTrustedForPos(activeKey)
+        } else {
+            null
+        }
+        val trustedKeyOk = trustedGateResult is DomainResult.Success
+        val blocker = when {
+            !adapterMatches -> "adapter_key (${product.adapterKey}) tidak cocok dengan '${PosParfumAdapter.ADAPTER_KEY}'."
+            !activeKeyAvailable -> "Signing key aktif Administrator belum tersedia di Android Keystore."
+            trustedGateResult is DomainResult.Failure -> trustedGateResult.error.message
+            else -> "Interoperabilitas kontrak QR RELEASE pada repository pasangan Pos-parfum-refil belum diverifikasi."
+        }
+        PosActivationPrerequisites(
+            // Tetap false pada main sampai jalur RELEASE Pos-parfum-refil diverifikasi langsung.
+            contractVerified = false,
+            adapterRegisteredAndEnabled = adapterMatches,
+            activeSigningKeyAvailable = activeKeyAvailable,
+            trustedKeyVerifiedForPos = trustedKeyOk,
+            blockerDetail = blocker,
+        )
+    }
+
+    @Provides
     fun provideUpdateProductUseCase(
         productRepository: ProductRepository,
         auditService: AuditService,
+        posActivationPrerequisiteEvaluator: PosActivationPrerequisiteEvaluator,
     ): UpdateProductUseCase = UpdateProductUseCase(
         productRepository = productRepository,
         auditService = auditService,
+        posPrerequisiteEvaluator = posActivationPrerequisiteEvaluator,
     )
 
     @Provides

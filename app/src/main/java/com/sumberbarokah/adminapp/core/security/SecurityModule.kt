@@ -11,7 +11,9 @@ import com.sumberbarokah.adminapp.domain.usecase.security.GenerateSigningKeyUseC
 import com.sumberbarokah.adminapp.domain.usecase.security.GetAdministratorSetupStateUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ManageSigningKeyLifecycleUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ObserveSigningKeysUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
+import com.sumberbarokah.adminapp.domain.usecase.security.RecordPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.UnlockAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyReauthenticationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyRootAuthorizationUseCase
@@ -43,8 +45,14 @@ abstract class SecurityModule {
 
     @Binds
     @Singleton
+    abstract fun bindPosTrustedKeyAttestationStore(
+        impl: SharedPreferencesPosTrustedKeyAttestationStore,
+    ): PosTrustedKeyAttestationStore
+
+    @Binds
+    @Singleton
     abstract fun bindPosTrustedKeyProvisioningGate(
-        impl: PendingPosTrustedKeyProvisioningGate,
+        impl: VerifiedPosTrustedKeyProvisioningGate,
     ): PosTrustedKeyProvisioningGate
 
     @Binds
@@ -163,6 +171,28 @@ abstract class SecurityModule {
             auditService: AuditService,
         ): VerifyRootAuthorizationUseCase = VerifyRootAuthorizationUseCase(
             signingService = signingService,
+            auditService = auditService,
+        )
+
+        @Provides
+        fun provideRecordPosTrustedKeyAttestationUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            signingService: SigningService,
+            attestationStore: PosTrustedKeyAttestationStore,
+            auditService: AuditService,
+        ): RecordPosTrustedKeyAttestationUseCase = RecordPosTrustedKeyAttestationUseCase(
+            signingKeyRepository = signingKeyRepository,
+            signingService = signingService,
+            attestationStore = attestationStore,
+            auditService = auditService,
+        )
+
+        @Provides
+        fun provideClearPosTrustedKeyAttestationUseCase(
+            attestationStore: PosTrustedKeyAttestationStore,
+            auditService: AuditService,
+        ): ClearPosTrustedKeyAttestationUseCase = ClearPosTrustedKeyAttestationUseCase(
+            attestationStore = attestationStore,
             auditService = auditService,
         )
     }

@@ -368,10 +368,21 @@ class BindPosTenantAndDeviceFromQrUseCase(
                 resolvedDevice.signingPublicKeySpkiB64 != null &&
                 resolvedDevice.signingPublicKeySpkiB64 != requestedSigningKey
             ) {
+                val mismatchMessage = "Kunci identitas perangkat berbeda dari kunci yang sudah terikat. Lakukan pemindahan perangkat resmi."
+                pendingFailureAudit = AuditRecordRequest(
+                    actorType = AuditActorType.SYSTEM,
+                    actorId = DeviceAuditActions.SYSTEM_ACTOR_ID,
+                    action = AUDIT_ACTION_POS_QR_BINDING_REJECTED,
+                    entityType = DeviceAuditActions.ENTITY_DEVICES,
+                    entityId = resolvedDevice.id,
+                    outcome = AuditOutcome.FAILURE,
+                    reason = mismatchMessage,
+                    metadataJson = "{\"productId\":\"POS_PARFUM\",\"tenantId\":\"${parsed.tenantId}\",\"deviceId\":\"${resolvedDevice.deviceId}\",\"requestId\":\"${parsed.requestId}\",\"reason\":\"DEVICE_SIGNING_KEY_MISMATCH\"}",
+                )
                 return@runInTransaction DomainResult.Failure(
                     DomainError(
                         DomainErrorCode.BINDING_MISMATCH,
-                        "Kunci identitas perangkat berbeda dari kunci yang sudah terikat. Lakukan pemindahan perangkat resmi.",
+                        mismatchMessage,
                         "deviceSigningKey",
                     ),
                 )

@@ -87,6 +87,7 @@ data class AdapterReconstructedWireResponse(
     val signatureBase64Url: String,
     val payloadDigest: String,
     val posPayload: PosQrResponsePayload? = null,
+    val catalogEnvelope: PosCatalogKeyEnvelope? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -95,7 +96,8 @@ data class AdapterReconstructedWireResponse(
             canonicalPayloadBytes.contentEquals(other.canonicalPayloadBytes) &&
             signatureBase64Url == other.signatureBase64Url &&
             payloadDigest == other.payloadDigest &&
-            posPayload == other.posPayload
+            posPayload == other.posPayload &&
+            catalogEnvelope == other.catalogEnvelope
     }
 
     override fun hashCode(): Int {
@@ -104,6 +106,7 @@ data class AdapterReconstructedWireResponse(
         result = 31 * result + signatureBase64Url.hashCode()
         result = 31 * result + payloadDigest.hashCode()
         result = 31 * result + (posPayload?.hashCode() ?: 0)
+        result = 31 * result + (catalogEnvelope?.hashCode() ?: 0)
         return result
     }
 }

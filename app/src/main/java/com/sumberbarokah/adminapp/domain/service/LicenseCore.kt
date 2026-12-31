@@ -654,6 +654,7 @@ class LicenseCore(
                 issuanceRequest = match.issuanceRequest,
                 auditEvent = null,
                 isIdempotentRetry = true,
+                catalogEnvelope = match.reconstructed.catalogEnvelope,
             ),
         )
     }

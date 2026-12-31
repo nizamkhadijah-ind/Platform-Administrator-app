@@ -163,6 +163,7 @@ class UpdateProductUseCase(
     private val productRepository: ProductRepository,
     private val auditService: AuditService,
     private val clockEpochMs: () -> Long = System::currentTimeMillis,
+    private val posPrerequisiteEvaluator: PosActivationPrerequisiteEvaluator? = null,
 ) {
     suspend operator fun invoke(request: UpdateProductRequest): DomainResult<Product> {
         val reason = request.reason.trim()
@@ -239,7 +240,20 @@ class UpdateProductUseCase(
                     updatedAt = clockEpochMs(),
                 )
 
-                val validated = when (val res = ProductRegistryPolicy.validateProductDraft(candidate)) {
+                val posPrerequisites = if (candidate.productId == PlatformProductIds.POS_PARFUM &&
+                    candidate.integrationStatus == IntegrationStatus.ENABLED
+                ) {
+                    posPrerequisiteEvaluator?.evaluate(candidate)
+                } else {
+                    null
+                }
+
+                val validated = when (
+                    val res = ProductRegistryPolicy.validateProductDraft(
+                        product = candidate,
+                        posPrerequisites = posPrerequisites,
+                    )
+                ) {
                     is DomainResult.Success -> res.value
                     is DomainResult.Failure -> return@executeWithAudit res
                 }

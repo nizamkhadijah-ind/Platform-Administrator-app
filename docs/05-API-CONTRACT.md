@@ -332,29 +332,31 @@ Baseline POS:
 - Request berisi challenge acak, request_id, product_id, tenant_id, device_id, jenis request, versi aplikasi/kontrak, metadata lisensi yang diperlukan.
 - Challenge maksimal 10 menit.
 
-**Bukti implementasi POS yang telah diaudit (bukan asumsi format):**
-- Request wire saat ini: `POSQR-REQ|v1|<base64url-payload-tanpa-padding>`.
-- Payload UTF-8 memakai ordered length-prefixed fields dengan pola `<keyByteLength>:<key>=<valueByteLength>:<value>\n`; panjang dihitung dalam byte UTF-8, bukan jumlah karakter.
-- Urutan field aktual: `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
-- `request_id` adalah UUID; challenge berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimum 600.000 ms.
-- Product ID POS aktual: `pos-parfum-refill`.
-- Request POS aktual TIDAK memiliki signature. Request adalah input tidak tepercaya; Admin wajib memvalidasi ukuran, versi, waktu, challenge, product/tenant/device binding, serta replay/idempotency. Signature ECDSA P-256/SHA-256 diterapkan pada QR Response, bukan request.
-- Source POS saat ini menggunakan length-prefixed UTF-8, bukan JSON/JCS, untuk serialisasi request dan response. Adapter POS wajib mengikuti implementasi aktual ini, bukan menebak format dari dokumen konseptual.
-- UI POS yang diaudit saat ini menampilkan dan menyalin teks payload; belum menghasilkan gambar QR di layar. Ini adalah gap UI, bukan perubahan wire payload.
-- Audit source POS belum menemukan test khusus untuk round-trip `encodeRequestToWire`; Admin parser tetap wajib memiliki test byte-level dan malformed-input sendiri.
-- Format POS tersebut tidak otomatis menjadi prefix/kontrak Laundry. Prefix dan envelope lintas produk untuk Zamira harus ditetapkan eksplisit sebelum adapter Laundry diaktifkan.
+**Bukti implementasi aktual pada `Platform-Administrator-app` (disinkronkan dengan Addendum P2 / P2-A / P2-C di akhir dokumen ini):**
+- **Jalur parser yang didukung Admin App (`MultiProductQrParser`):**
+  - `POSQR-REQ|v2|<base64url-payload-tanpa-padding>|<base64url-signature-tanpa-padding>` (`PosV2QrParser`): jalur **wajib** untuk binding perangkat (`BindPosTenantAndDeviceFromQrUseCase`) dan penerbitan produksi (`IssuePosQrResponseUseCase.issueForPosV2`).
+  - `POSQR-REQ|v1|<base64url-payload-tanpa-padding>` (`PosLegacyQrParser`): parser dipertahankan hanya untuk kompatibilitas diagnostik/legacy read-only; ditolak pada binding perangkat dan penerbitan produksi v2.
+- **Canonical payload Request (`<keyByteLength>:<key>=<valueByteLength>:<value>\n`, panjang dalam byte UTF-8):**
+  - 11 field dasar (urutan tepat): `schema_version`, `request_id`, `challenge_id`, `issued_at`, `expires_at`, `product_id`, `tenant_id`, `device_id`, `device_fingerprint`, `request_type`, `current_sequence`.
+  - 6 field tambahan POS v2 (urutan tepat): `device_signing_public_key_spki_b64`, `device_signing_key_fingerprint_sha256`, `request_ecdh_public_key_spki_b64`, `catalog_version`, `catalog_asset_sha256`, `pairing_code`.
+  - Signature request v2 (ECDSA P-256 / `SHA256withECDSA`, format DER Base64URL tanpa padding) diverifikasi terhadap `device_signing_public_key_spki_b64`.
+  - `request_digest` di `IssuePosQrResponseUseCase.computeRequestDigest` dan `PosParfumAdapter.computeRequestDigest` sekarang konsisten menghash **17 field** untuk `POS_V2` dan 11 field untuk legacy/Laundry v1.
+  - `request_id` adalah UUID; `challenge_id` berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimum 600.000 ms; `product_id` wire aktual: `pos-parfum-refill` (dipetakan kanonis ke `POS_PARFUM` di DB Admin).
+- **Keterbatasan audit lintas repository:** source code `nizamkhadijah-ind/Pos-parfum-refil` tidak tersedia di workspace ini. Apakah build RELEASE POS **selalu** memancarkan v2 (tidak pernah jatuh ke v1), perilaku injeksi `PosQrDeviceKeyStore` & `catalogMetadataProvider`, serta byte aktual public key `adm-a88d1f1c78ca` **belum dapat diverifikasi langsung dari Admin App** (`[TERHALANG MENUNGGU PERUBAHAN POS]`).
+- Format POS tidak otomatis menjadi kontrak Laundry. Kontrak Laundry tetap di Bagian 4.3 (`DISABLED_PENDING_CONTRACT`).
 
-- Response mengikat challenge, product_id, tenant_id, device_id, license_id, license_sequence, plan, entitlement, key_id, signature.
-- **Kontrak QR Response POS aktual (`QrPayloadSerializer` pada `Pos-parfum-refil`):**
-  - Wire format: `POSQR-RES|v1|<base64url-payload-tanpa-padding>|<base64url-signature-tanpa-padding>`.
-  - Canonical payload (`canonicalResponseBytes`): length-prefixed UTF-8 ordered `<keyByteLength>:<key>=<valueByteLength>:<value>\n` (BUKAN JSON/JCS).
-  - 16 field wajib dengan urutan tepat: `schema_version` (`v1`), `response_id` (UUID), `request_id` (UUID), `challenge_id` (32-byte Base64URL tanpa padding), `product_id` (`pos-parfum-refill` di wire, dipetakan kanonis ke `POS_PARFUM` di DB Admin), `tenant_id` (UUID POS persis, tidak pernah diganti `centralBusinessId`/`tenants.id`), `device_id`, `license_id`, `plan_code`, `subscription_status`, `entitlements` (trim, buang blank, urut alfabetis, gabung `","`), `issued_at`, `valid_from`, `valid_until`, `sequence_number` (integer positif monotonik `> current_sequence`), `key_id`.
-  - 3 field katalog opsional (disertakan di akhir secara berurutan hanya jika non-empty): `catalog_version`, `catalog_asset_sha256`, `catalog_key_b64`.
-  - Signature: ECDSA P-256 / `SHA256withECDSA` format DER atas `canonicalResponseBytes`; public key X.509 SPKI.
+- **Kontrak QR Response POS aktual di Admin App (`PosParfumAdapter`, `PosQrResponseCodec`, `PosCatalogKeyEnvelopeCodec`):**
+  - **Response v1 (`POSQR-RES|v1|<payload-b64url>|<signature-b64url>`):** 16 field wajib length-prefixed UTF-8 dengan urutan tepat (`schema_version` = `v1`, `response_id`, `request_id`, `challenge_id`, `product_id` = `pos-parfum-refill`, `tenant_id` = UUID POS persis, `device_id`, `license_id`, `plan_code`, `subscription_status`, `entitlements`, `issued_at`, `valid_from`, `valid_until`, `sequence_number`, `key_id`) + opsional `catalog_version`, `catalog_asset_sha256`. **Field `catalog_key_b64` plaintext DILARANG dan ditolak fail-closed pada seluruh jalur produksi.**
+  - **Response v2 (`POSQR-RES|v2|<payload-b64url>|<signature-b64url>`):** 16 field dasar (`schema_version` = `v2`) + 8 field envelope kunci katalog terenkripsi (ECDH P-256 + HKDF-SHA256 + AES-256-GCM) sesuai Addendum P2-A/P2-C. Wajib digunakan bila entitlement `CENTRAL_CATALOG` aktif.
+  - Signature response: ECDSA P-256 / `SHA256withECDSA` format DER Base64URL tanpa padding atas `canonicalResponseBytes`; verifikasi memakai public key `X.509 SPKI`.
 - POS memvalidasi signature, request aktif, binding, expiry, replay, dan sequence rollback.
-- Response idempotent; scan ulang tidak menggandakan masa aktif atau sequence baru.
+- Response idempotent; scan ulang tidak menggandakan masa aktif atau sequence baru (dan pada retry v2, `catalogEnvelope` ikut direkonstruksi).
 
-Batas implementasi: codec `POSQR-RES|v1|` (`PosQrResponseCodec`), verifikator ECDSA P-256 (`PosQrSignatureVerifier`), signing `SHA256withECDSA` via Android Keystore (`SigningService.signPosCanonicalResponse`), use case registrasi tenant & binding perangkat atomik dari QR POS tervalidasi (`BindPosTenantAndDeviceFromQrUseCase` pada M7-04C yang menghubungkan `CreateOrResolveTenantFromProductRequest` dan `RegisterOrResolveDevice` sambil mempertahankan `tenant_id` POS persis dan tidak memasukkan `centralBusinessId` ke `POSQR-RES|v1|`), use case issuance atomik (`IssuePosQrResponseUseCase` pada M7-04B), serta tampilan QR bitmap + copy wire telah diimplementasikan. **Blocker produksi terbuka:** adapter `POS_PARFUM` masih `DISABLED_PENDING_CONTRACT` secara default dan distribusi/verifikasi X.509 SPKI trusted public key ke aplikasi POS (`PosTrustedKeyProvisioningGate`) tetap fail-closed (`SIGNING_UNAVAILABLE`) sampai provisioning key lintas aplikasi diselesaikan; Root authorization / key rotation formal tetap wajib diselesaikan sebelum rilis produksi. Kontrak QR Request Laundry tetap pada Bagian 4.3 (`DISABLED_PENDING_CONTRACT`).
+**Status Implementasi & Provisioning Trusted Public Key:**
+- `VerifiedPosTrustedKeyProvisioningGate` menggantikan bind default `PendingPosTrustedKeyProvisioningGate` di `SecurityModule` dengan penyimpanan attestation publik persisten (`SharedPreferences`, tanpa private key, tanpa perubahan schema Room v2).
+- Default tetap **fail-closed (`SIGNING_UNAVAILABLE`)** sampai operator memverifikasi kecocokan `key_id`, public key `X.509 SPKI`, dan SHA-256 fingerprint yang tertanam di POS melalui PIN re-auth + self-test `signPosCanonicalResponse` / `PosQrSignatureVerifier`.
+- **Peringatan rotasi kunci:** Build RELEASE POS masih menanam kunci tetap `adm-a88d1f1c78ca` (`SHA256withECDSA`, `X.509 SPKI`). Jika Administrator membuat/mengaktifkan key Android Keystore baru, public key tertanam pada `Pos-parfum-refil` **wajib** diperbarui dan APK POS **wajib** di-rebuild & didistribusikan ulang.
+- `ProductRegistryPolicy` kini memakai gate berbasis prasyarat (`PosActivationPrerequisites`): `POS_PARFUM` tidak dapat diaktifkan manual; tetap tertahan sampai kontrak RELEASE `Pos-parfum-refil` terverifikasi, adapter aktif, signing key aktif tersedia, dan trusted key POS cocok. `LAUNDRY_MANAGEMENT` tetap terkunci `DISABLED_PENDING_CONTRACT`.
 
 ### 4.3 Laundry Management
 
