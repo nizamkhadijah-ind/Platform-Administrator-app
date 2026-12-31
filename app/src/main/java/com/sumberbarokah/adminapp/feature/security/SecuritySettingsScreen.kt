@@ -103,9 +103,14 @@ fun SecuritySettingsScreen(
                 )
         )
     val attestation = uiState.posTrustedKeyAttestation
+    val attestationFpMatchesActive = attestation != null && (
+        activeFingerprint.isNullOrEmpty() ||
+            attestation.fingerprintSha256.equals(activeFingerprint, ignoreCase = true)
+        )
     val isPosReady = attestation != null &&
         effectiveActiveKeyId != null &&
         attestation.keyId == effectiveActiveKeyId &&
+        attestationFpMatchesActive &&
         uiState.posTrustedKeyLiveVerified &&
         !hasKnownPosMismatch
     val isDeviceReady = uiState.deviceStatus == AdministratorDeviceStatus.ACTIVE &&

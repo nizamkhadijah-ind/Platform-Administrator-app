@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,7 +17,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.app.navigation.AppDestination
@@ -363,10 +369,35 @@ class SecurityNavigationAndProvisioningRobolectricTest {
             useUnmergedTree = true,
         ).assertIsDisplayed()
 
-        // Bahkan setelah muat data POS dan isi kunci publik, tombol verifikasi tetap nonaktif.
+        // Tombol "Isi Pin Metadata POS Release" mengisi metadata POS Release yang benar, bukan kunci aktif Admin.
         composeRule.onNodeWithTag("pos_trusted_key_fill_pin_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pos_trusted_key_loaded_summary").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_loaded_summary")) and
+                hasText(retiredKeyId, substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_loaded_summary")) and
+                hasText(PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM, substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_loaded_summary")) and
+                hasText(retiredFp, substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+
+        // Checkbox tetap dapat dicentang dan dilepas saat mismatch, namun tombol verifikasi tetap nonaktif.
         composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextInput(spki)
+        val consentNode = composeRule.onNodeWithTag("pos_trusted_key_consent_checkbox").performScrollTo()
+        consentNode.assertIsOff().performClick()
+        consentNode.assertIsOn()
+        composeRule.onNodeWithTag("pos_trusted_key_verify_blocked_hint").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("pos_trusted_key_verify_button").performScrollTo().assertIsNotEnabled()
+        consentNode.performScrollTo().performClick()
+        consentNode.assertIsOff()
 
         // Informasi Teknis tetap menyediakan ID, fingerprint, algoritma, dan format SPKI.
         composeRule.onNodeWithTag("pos_trusted_key_tech_details_toggle").performScrollTo().performClick()
@@ -382,10 +413,97 @@ class SecurityNavigationAndProvisioningRobolectricTest {
                 hasText("X.509 SPKI", substring = true),
             useUnmergedTree = true,
         ).performScrollTo().assertIsDisplayed()
-        // ID kunci aktif tidak boleh terisi otomatis ke input ID kunci POS.
+        // ID dan fingerprint input POS berisi metadata POS Release, bukan kunci aktif Admin.
+        composeRule.onNode(
+            hasTestTag("pos_trusted_key_id_input") and hasText(retiredKeyId, substring = true),
+        ).assertExists()
         composeRule.onNode(
             hasTestTag("pos_trusted_key_id_input") and hasText(activeKeyId, substring = true),
         ).assertDoesNotExist()
+        composeRule.onNode(
+            hasTestTag("pos_trusted_key_fingerprint_input") and hasText(retiredFp, substring = true),
+        ).assertExists()
+        composeRule.onNode(
+            hasTestTag("pos_trusted_key_fingerprint_input") and hasText(activeFp, substring = true),
+        ).assertDoesNotExist()
+    }
+
+    @Test
+    fun `consent checkbox toggles via label and checkbox row updates verify button and rejects invalid spki`() {
+        val kp = generateEcP256KeyPair()
+        val spki = Base64.getEncoder().encodeToString(kp.public.encoded)
+        val pinnedKeyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
+        val pinnedFp = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256
+        val activeKey = SigningKey(
+            id = "sk-pinned",
+            keyId = pinnedKeyId,
+            keyRole = SigningKeyRole.ADMIN_SIGNING,
+            algorithm = PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM,
+            publicKeyPem = null,
+            publicKeyFingerprint = pinnedFp,
+            keystoreAlias = "admin_signing_$pinnedKeyId",
+            status = SigningKeyStatus.ACTIVE,
+            validFrom = nowMs,
+            validUntil = null,
+            rootCertificate = null,
+            createdAt = nowMs,
+            updatedAt = nowMs,
+        )
+
+        composeRule.setContent {
+            AdminAppTheme {
+                SecuritySettingsScreen(
+                    uiState = SecurityUiState(
+                        sessionState = AdminSessionState.Unlocked(unlockedAtEpochMs = nowMs),
+                        activeSigningKeyId = pinnedKeyId,
+                        deviceStatus = AdministratorDeviceStatus.ACTIVE,
+                        signingKeys = listOf(activeKey),
+                    ),
+                    onNavigateBack = {},
+                    onLockApp = {},
+                    onChangePin = { _, _, _ -> },
+                    onRequestGenerateNewKey = {},
+                    onRequestKeyAction = { _, _ -> },
+                    onRequestVerifyPosTrustedKey = { _, _, _ -> },
+                    onRequestClearPosTrustedKey = {},
+                    onExportPublicKey = {},
+                    onDismissExportedPublicKey = {},
+                    onConfirmPendingKeyAction = { _, _ -> },
+                    onDismissPendingKeyAction = {},
+                    onRecheckPosTrustedKey = {},
+                )
+            }
+        }
+
+        val consentNode = composeRule.onNodeWithTag("pos_trusted_key_consent_checkbox")
+        val verifyButton = composeRule.onNodeWithTag("pos_trusted_key_verify_button")
+
+        // Sebelum data diisi, checkbox tetap dapat dicentang dan dilepas (tidak terkunci validasi).
+        consentNode.performScrollTo().assertIsOff().performClick().assertIsOn()
+        verifyButton.performScrollTo().assertIsNotEnabled()
+        // Sentuhan pada area label (sisi kanan baris) juga harus melepas centang.
+        consentNode.performScrollTo().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
+        consentNode.assertIsOff()
+
+        // Isi metadata POS Release dan SPKI tidak valid -> error tampil, checkbox tetap dapat diubah, verify tetap nonaktif.
+        composeRule.onNodeWithTag("pos_trusted_key_fill_pin_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextInput("bukan-spki-valid")
+        composeRule.onNode(hasText("Format Kunci Publik tidak sesuai", substring = true)).performScrollTo().assertIsDisplayed()
+        consentNode.performScrollTo().assertIsOff().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
+        consentNode.assertIsOn()
+        verifyButton.performScrollTo().assertIsNotEnabled()
+
+        // Ganti dengan SPKI EC P-256 valid -> centang langsung mengaktifkan tombol, lepas centang langsung menonaktifkan.
+        composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextInput(spki)
+        consentNode.performScrollTo().assertIsOff()
+        verifyButton.performScrollTo().assertIsNotEnabled()
+        consentNode.performScrollTo().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
+        consentNode.assertIsOn()
+        verifyButton.performScrollTo().assertIsEnabled()
+        consentNode.performScrollTo().performClick()
+        consentNode.assertIsOff()
+        verifyButton.performScrollTo().assertIsNotEnabled()
     }
 
     @Test

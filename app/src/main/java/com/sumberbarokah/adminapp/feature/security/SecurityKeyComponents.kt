@@ -2,11 +2,11 @@ package com.sumberbarokah.adminapp.feature.security
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,12 +44,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.R
+import com.sumberbarokah.adminapp.core.qr.PosQrSignatureVerifier
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningContract
 import com.sumberbarokah.adminapp.core.ui.theme.AdminErrorContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminInfo
@@ -324,15 +327,24 @@ internal fun PosTrustedKeyProvisioningCard(
     val pinnedKeyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
     val pinnedFingerprint = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256.lowercase()
 
-    val keyMatchesActive = attestation != null && effectiveActiveKeyId != null && attestation.keyId == effectiveActiveKeyId
+    val attestationFpMatchesActive = attestation != null && (
+        activeFingerprint.isNullOrEmpty() ||
+            attestation.fingerprintSha256.equals(activeFingerprint, ignoreCase = true)
+        )
+    val keyMatchesActive = attestation != null &&
+        effectiveActiveKeyId != null &&
+        attestation.keyId == effectiveActiveKeyId &&
+        attestationFpMatchesActive
     val isLiveVerified = attestation != null && keyMatchesActive && uiState.posTrustedKeyLiveVerified && !hasKnownPosMismatch
 
-    // Jangan pernah mengisi kolom ID kunci POS dengan ID kunci aktif Administrator secara otomatis.
-    var posKeyId by remember(attestation?.keyId) { mutableStateOf(attestation?.keyId.orEmpty()) }
-    var posPublicKey by remember { mutableStateOf("") }
-    var posFingerprint by remember { mutableStateOf("") }
-    var hasConsent by remember { mutableStateOf(false) }
-    var posDataLoaded by remember { mutableStateOf(false) }
+    // Jangan pernah mengisi kolom ID/fingerprint POS dengan data kunci aktif Administrator.
+    var posKeyId by rememberSaveable(attestation?.keyId) { mutableStateOf(attestation?.keyId.orEmpty()) }
+    var posPublicKey by rememberSaveable { mutableStateOf("") }
+    var posFingerprint by rememberSaveable(attestation?.fingerprintSha256) {
+        mutableStateOf(attestation?.fingerprintSha256.orEmpty())
+    }
+    var hasConsent by rememberSaveable { mutableStateOf(false) }
+    var posDataLoaded by rememberSaveable { mutableStateOf(false) }
     var showTechDetails by remember { mutableStateOf(false) }
     var techCopiedLabel by remember { mutableStateOf<String?>(null) }
 
@@ -341,6 +353,14 @@ internal fun PosTrustedKeyProvisioningCard(
         !activeFingerprint.isNullOrEmpty() &&
         posFingerprint.trim().lowercase() != activeFingerprint
     val hasAnyMismatch = hasKnownPosMismatch || inputKeyMismatch || inputFpMismatch || (attestation != null && !keyMatchesActive)
+
+    val isFingerprintFormatValid = SHA256_HEX_REGEX.matches(posFingerprint.trim().lowercase())
+    val decodedPosPublicKey = remember(posPublicKey) {
+        val normalized = PosTrustedKeyProvisioningContract.normalizeSpkiBase64(posPublicKey)
+        if (normalized.isBlank()) null else PosQrSignatureVerifier.decodeX509SpkiPublicKey(normalized)
+    }
+    val isSpkiInvalid = posPublicKey.isNotBlank() && decodedPosPublicKey == null
+    val isSpkiValid = posPublicKey.isNotBlank() && decodedPosPublicKey != null
 
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -485,6 +505,7 @@ internal fun PosTrustedKeyProvisioningCard(
 
             OutlinedButton(
                 onClick = {
+                    // Isi hanya metadata publik POS Release yang tertanam — bukan kunci aktif Administrator.
                     posKeyId = pinnedKeyId
                     posFingerprint = pinnedFingerprint
                     posDataLoaded = true
@@ -510,6 +531,76 @@ internal fun PosTrustedKeyProvisioningCard(
                 color = if (posDataLoaded && !hasAnyMismatch) AdminSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            if (posDataLoaded) {
+                var summaryCopiedLabel by remember { mutableStateOf<String?>(null) }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasAnyMismatch) AdminWarning.copy(alpha = 0.4f) else AdminSuccess.copy(alpha = 0.35f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pos_trusted_key_loaded_summary"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.security_pos_trusted_key_loaded_summary_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        TechDetailLine(
+                            label = "key_id POS Release",
+                            value = posKeyId,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(posKeyId))
+                                summaryCopiedLabel = "ID Kunci POS"
+                            },
+                        )
+                        Text(
+                            text = "Algoritma: ${PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TechDetailLine(
+                            label = "Kode Pengenal Kunci POS Release (SHA-256)",
+                            value = posFingerprint,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(posFingerprint))
+                                summaryCopiedLabel = "Kode Pengenal Kunci POS"
+                            },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Text(
+                            text = stringResource(id = R.string.security_pos_trusted_key_admin_comparison_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Kunci Aktif Administrator: ${effectiveActiveKeyId ?: "-"}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = if (hasAnyMismatch) AdminWarning else AdminSuccess,
+                        )
+                        Text(
+                            text = stringResource(id = R.string.security_pos_trusted_key_device_distinction),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        summaryCopiedLabel?.let { label ->
+                            Text(
+                                text = stringResource(id = R.string.security_copied_notice, label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AdminSuccess,
+                            )
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = posPublicKey,
                 onValueChange = {
@@ -517,7 +608,18 @@ internal fun PosTrustedKeyProvisioningCard(
                     hasConsent = false
                 },
                 label = { Text(stringResource(id = R.string.security_pos_trusted_key_public_input_label)) },
-                supportingText = { Text(stringResource(id = R.string.security_pos_trusted_key_public_input_helper)) },
+                isError = isSpkiInvalid,
+                supportingText = {
+                    Text(
+                        text = stringResource(
+                            id = if (isSpkiInvalid) {
+                                R.string.security_pos_trusted_key_spki_invalid
+                            } else {
+                                R.string.security_pos_trusted_key_public_input_helper
+                            },
+                        ),
+                    )
+                },
                 minLines = 2,
                 maxLines = 4,
                 enabled = !uiState.isSubmitting,
@@ -526,28 +628,32 @@ internal fun PosTrustedKeyProvisioningCard(
                     .testTag("pos_trusted_key_spki_input"),
             )
 
+            // Seluruh area checkbox + label dapat disentuh dan tidak pernah dikunci oleh validasi field atau mismatch.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable(enabled = !uiState.isSubmitting && !hasAnyMismatch) { hasConsent = !hasConsent }
+                    .toggleable(
+                        value = hasConsent,
+                        enabled = !uiState.isSubmitting,
+                        role = Role.Checkbox,
+                        onValueChange = { hasConsent = it },
+                    )
+                    .padding(vertical = 4.dp)
                     .testTag("pos_trusted_key_consent_checkbox"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Checkbox(
-                    checked = hasConsent && !hasAnyMismatch,
+                    checked = hasConsent,
                     onCheckedChange = null,
-                    enabled = !uiState.isSubmitting && !hasAnyMismatch,
+                    enabled = !uiState.isSubmitting,
                 )
                 Text(
                     text = stringResource(id = R.string.security_pos_trusted_key_consent_label),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (hasAnyMismatch) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
             }
 
@@ -555,9 +661,10 @@ internal fun PosTrustedKeyProvisioningCard(
                 onClick = { onVerify(posKeyId, posPublicKey, posFingerprint) },
                 enabled = !uiState.isSubmitting &&
                     !hasAnyMismatch &&
+                    effectiveActiveKeyId != null &&
                     posKeyId.isNotBlank() &&
-                    posPublicKey.isNotBlank() &&
-                    posFingerprint.isNotBlank() &&
+                    isFingerprintFormatValid &&
+                    isSpkiValid &&
                     hasConsent,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -565,6 +672,15 @@ internal fun PosTrustedKeyProvisioningCard(
                     .testTag("pos_trusted_key_verify_button"),
             ) {
                 Text(stringResource(id = R.string.security_pos_trusted_key_verify_button))
+            }
+
+            if (hasAnyMismatch && hasConsent) {
+                Text(
+                    text = stringResource(id = R.string.security_pos_trusted_key_verify_blocked_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AdminWarning,
+                    modifier = Modifier.testTag("pos_trusted_key_verify_blocked_hint"),
+                )
             }
 
             if (attestation != null) {
@@ -744,6 +860,8 @@ internal fun PosTrustedKeyProvisioningCard(
         }
     }
 }
+
+private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
 
 private data class StatusBoxModel(
     val title: String,
