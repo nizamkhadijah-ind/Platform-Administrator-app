@@ -31,6 +31,11 @@ data class PosReleaseContractStatus(
 
 fun interface PosReleaseContractVerifier {
     fun verify(product: Product): PosReleaseContractStatus
+
+    fun verify(
+        product: Product,
+        activeSigningKey: com.sumberbarokah.adminapp.domain.model.SigningKey?,
+    ): PosReleaseContractStatus = verify(product)
 }
 
 /**

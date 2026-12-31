@@ -35,6 +35,8 @@ object PosTrustedKeyProvisioningContract {
     const val REQUIRED_CURVE_LABEL = "ECDSA_P256"
     const val REQUIRED_KEY_FORMAT = "X.509 SPKI"
     const val POS_RELEASE_PINNED_KEY_ID = "adm-a88d1f1c78ca"
+    const val POS_RELEASE_PINNED_FINGERPRINT_SHA256 =
+        "19aadc59724bf21f7deb03c1ecc6594a0d0435244c2ef7be63bbce109cc01483"
     const val SOURCE_OPERATOR_VERIFIED = "OPERATOR_PIN_VERIFIED_POS_PUBLIC_KEY"
 
     fun normalizeSpkiBase64(pemOrBase64: String): String =
@@ -48,7 +50,7 @@ object PosTrustedKeyProvisioningContract {
 
     fun posRebuildWarning(activeKeyId: String?): String {
         val current = activeKeyId ?: "-"
-        return "Build POS RELEASE masih menanam public key Administrator tetap ($POS_RELEASE_PINNED_KEY_ID, $REQUIRED_ALGORITHM, $REQUIRED_KEY_FORMAT). " +
+        return "Build POS RELEASE menanam public key Administrator tetap ($POS_RELEASE_PINNED_KEY_ID, $REQUIRED_ALGORITHM, $REQUIRED_KEY_FORMAT, SHA-256: ${POS_RELEASE_PINNED_FINGERPRINT_SHA256.uppercase()}). " +
             "Key aktif Administrator ($current) hanya kompatibel jika public key X.509 SPKI pada POS cocok persis. " +
             "Setiap perubahan/rotasi key Administrator mewajibkan pembaruan public key tertanam dan rebuild APK POS."
     }

@@ -28,14 +28,7 @@ class PosV2QrParser(private val clock: QrClock) {
             is LengthPrefixedUtf8Codec.CodecResult.Success -> decoded.value
             is LengthPrefixedUtf8Codec.CodecResult.Failure -> return invalid(decoded.reason)
         }
-        val expectedOrder = listOf(
-            "schema_version", "request_id", "challenge_id", "issued_at", "expires_at",
-            "product_id", "tenant_id", "device_id", "device_fingerprint", "request_type",
-            "current_sequence", "device_signing_public_key_spki_b64",
-            "device_signing_key_fingerprint_sha256", "request_ecdh_public_key_spki_b64",
-            "catalog_version", "catalog_asset_sha256", "pairing_code", "request_signature_b64url",
-        )
-        if (fields.size != expectedOrder.size || fields.map { it.key } != expectedOrder) {
+        if (fields.size != EXPECTED_FIELD_ORDER.size || fields.map { it.key } != EXPECTED_FIELD_ORDER) {
             return invalid("Urutan atau jumlah field QR POS v2 tidak sesuai kontrak.")
         }
         val values = fields.associate { it.key to it.value }
@@ -99,7 +92,7 @@ class PosV2QrParser(private val clock: QrClock) {
                 !catalogAssetSha256.matches(Regex("[0-9a-f]{64}"))
             ) return invalid("Metadata katalog pada QR POS v2 tidak valid.")
             val baseFields = fields.take(16).map { it.key to it.value }
-            val pairingInput = "POS-PARFUM-PAIRING-V2\n".toByteArray(StandardCharsets.UTF_8) +
+            val pairingInput = PAIRING_DOMAIN.toByteArray(StandardCharsets.UTF_8) +
                 LengthPrefixedUtf8Codec.encodeOrderedFields(baseFields)
             val digest = MessageDigest.getInstance("SHA-256").digest(pairingInput)
             val pairingNumber = (
@@ -205,4 +198,16 @@ class PosV2QrParser(private val clock: QrClock) {
         status: QrValidationStatus = QrValidationStatus.INVALID_REQUEST,
         code: DomainErrorCode = DomainErrorCode.VALIDATION_ERROR,
     ) = QrParseOutcome.Invalid(status = status, errorCode = code, message = message)
+
+    companion object {
+        const val PAIRING_DOMAIN = "POS-PARFUM-PAIRING-V2\n"
+        const val SIGNED_FIELD_COUNT = 17
+        val EXPECTED_FIELD_ORDER: List<String> = listOf(
+            "schema_version", "request_id", "challenge_id", "issued_at", "expires_at",
+            "product_id", "tenant_id", "device_id", "device_fingerprint", "request_type",
+            "current_sequence", "device_signing_public_key_spki_b64",
+            "device_signing_key_fingerprint_sha256", "request_ecdh_public_key_spki_b64",
+            "catalog_version", "catalog_asset_sha256", "pairing_code", "request_signature_b64url",
+        )
+    }
 }
