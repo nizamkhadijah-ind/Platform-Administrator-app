@@ -23,6 +23,39 @@ data class PosActivationPrerequisites(
             trustedKeyVerifiedForPos
 }
 
+data class PosReleaseContractStatus(
+    val verified: Boolean,
+    val contractVersion: String? = null,
+    val blockerReason: String? = null,
+)
+
+fun interface PosReleaseContractVerifier {
+    fun verify(product: Product): PosReleaseContractStatus
+}
+
+/**
+ * Verifier default fail-closed: menahan aktivasi POS_PARFUM selama fixture/kode RELEASE
+ * dari repository pasangan `nizamkhadijah-ind/Pos-parfum-refil` belum tersedia dan
+ * belum terverifikasi interoperabilitasnya di repository/CI ini.
+ */
+class UnverifiedPosReleaseContractVerifier(
+    private val blockerReason: String = DEFAULT_UNVERIFIED_REASON,
+) : PosReleaseContractVerifier {
+    override fun verify(product: Product): PosReleaseContractStatus =
+        PosReleaseContractStatus(
+            verified = false,
+            contractVersion = null,
+            blockerReason = blockerReason,
+        )
+
+    companion object {
+        const val DEFAULT_UNVERIFIED_REASON =
+            "Interoperabilitas kontrak QR RELEASE pada repository pasangan Pos-parfum-refil " +
+                "(CreateQrLicenseRequestUseCase, PosQrDeviceKeyStore, catalogMetadataProvider, " +
+                "dan pinning adm-a88d1f1c78ca) belum diverifikasi."
+    }
+}
+
 fun interface PosActivationPrerequisiteEvaluator {
     suspend fun evaluate(product: Product): PosActivationPrerequisites
 }

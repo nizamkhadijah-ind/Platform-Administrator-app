@@ -4,6 +4,7 @@ import com.sumberbarokah.adminapp.core.qr.LaundryQrParser
 import com.sumberbarokah.adminapp.core.qr.LengthPrefixedUtf8Codec
 import com.sumberbarokah.adminapp.core.qr.MultiProductQrParser
 import com.sumberbarokah.adminapp.core.qr.PosLegacyQrParser
+import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.QrClock
 import com.sumberbarokah.adminapp.core.qr.QrParseOutcome
 import com.sumberbarokah.adminapp.core.qr.QrProtocol
@@ -579,6 +580,42 @@ class MultiProductQrParserUnitTest {
         )
         assertTrue(policyCheck is DomainResult.Failure)
         assertEquals(DomainErrorCode.ADAPTER_UNAVAILABLE, policyCheck.errorOrNull()?.code)
+    }
+
+    @Test
+    fun parseUseCase_posV2ValidOmitsPreviewLabel_andRejectsTamperedPayload() {
+        val clock = QrClock { fixedNowMs }
+        val useCase = ParseQrRequestUseCase(
+            MultiProductQrParser(
+                laundryParser = LaundryQrParser(clock),
+                posLegacyParser = PosLegacyQrParser(clock),
+                posV2Parser = PosV2QrParser(clock),
+            ),
+        )
+        val posWire = PosV2QrTestFactory.create(
+            requestId = validRequestId,
+            challengeId = validChallengeB64,
+            issuedAtEpochMs = validIssuedAtMs,
+            expiresAtEpochMs = validExpiresAtMs,
+            tenantId = validTenantId,
+            deviceId = validDeviceId,
+            deviceFingerprint = validFingerprint,
+            requestType = "INITIAL_ACTIVATION",
+            currentSequence = 0L,
+        )
+
+        val preview = useCase(posWire)
+        assertEquals(QrValidationStatus.VALID, preview.status)
+        assertEquals(PlatformProductIds.POS_PARFUM, preview.canonicalProductId)
+        assertFalse(preview.statusMessage.contains("mode pratinjau", ignoreCase = true))
+        assertFalse(preview.adapterBoundaryNote.contains("mode pratinjau", ignoreCase = true))
+
+        // Mutasi 1 byte pada payload/signature base64url wajib ditolak fail-closed.
+        val lastChar = posWire.last()
+        val replacementChar = if (lastChar == 'A') 'B' else 'A'
+        val tamperedWire = posWire.dropLast(1) + replacementChar
+        val tamperedOutcome = useCase(tamperedWire)
+        assertFalse(tamperedOutcome.status == QrValidationStatus.VALID)
     }
 
     private fun assertInvalidStatus(

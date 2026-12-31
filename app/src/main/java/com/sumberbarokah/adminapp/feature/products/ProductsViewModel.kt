@@ -425,13 +425,20 @@ class ProductsViewModel @Inject constructor(
 
     fun selectableIntegrationStatuses(form: ProductFormState): List<IntegrationStatus> {
         val mode = form.mode
-        return if (mode is ProductFormMode.Edit && mode.isLaundryCore) {
-            listOf(IntegrationStatus.DISABLED_PENDING_CONTRACT)
-        } else {
-            listOf(
-                IntegrationStatus.DISABLED_PENDING_CONTRACT,
-                IntegrationStatus.DISABLED,
-            )
+        return when {
+            mode is ProductFormMode.Edit && mode.isLaundryCore ->
+                listOf(IntegrationStatus.DISABLED_PENDING_CONTRACT)
+            mode is ProductFormMode.Edit && mode.originalProductId == PlatformProductIds.POS_PARFUM ->
+                listOf(
+                    IntegrationStatus.DISABLED_PENDING_CONTRACT,
+                    IntegrationStatus.DISABLED,
+                    IntegrationStatus.ENABLED,
+                )
+            else ->
+                listOf(
+                    IntegrationStatus.DISABLED_PENDING_CONTRACT,
+                    IntegrationStatus.DISABLED,
+                )
         }
     }
 }

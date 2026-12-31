@@ -20,8 +20,13 @@ import com.sumberbarokah.adminapp.domain.usecase.product.CreateProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.DeleteProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.GetProductDetailUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ObserveProductsUseCase
+import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisiteEvaluator
+import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisites
+import com.sumberbarokah.adminapp.domain.usecase.product.PosReleaseContractStatus
+import com.sumberbarokah.adminapp.domain.usecase.product.PosReleaseContractVerifier
 import com.sumberbarokah.adminapp.domain.usecase.product.ProductAuditActions
 import com.sumberbarokah.adminapp.domain.usecase.product.SetProductStatusUseCase
+import com.sumberbarokah.adminapp.domain.usecase.product.UnverifiedPosReleaseContractVerifier
 import com.sumberbarokah.adminapp.domain.usecase.product.UpdateProductRequest
 import com.sumberbarokah.adminapp.domain.usecase.product.UpdateProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ValidateProductForQrUseCase
@@ -322,6 +327,112 @@ class ProductRegistryUnitTest {
         assertTrue(deleteUnused is DomainResult.Success)
         assertFalse(env.productRepo.products.containsKey("TEMP_UNUSED"))
         assertEquals(ProductAuditActions.PRODUCT_DELETED, env.auditRepo.events.last().action)
+    }
+
+    @Test
+    fun legacyDisabledPendingContractPos_transitionsToEnabledOnlyWhenContractAndAllPrerequisitesPass_andKeepsLaundryLocked() = runBlocking {
+        // 1. Default UnverifiedPosReleaseContractVerifier menahan POS_PARFUM tetap fail-closed.
+        val unverifiedVerifier: PosReleaseContractVerifier = UnverifiedPosReleaseContractVerifier()
+        val unverifiedEnv = TestProductEnv()
+        val unverifiedUpdate = UpdateProductUseCase(
+            productRepository = unverifiedEnv.productRepo,
+            auditService = unverifiedEnv.auditService,
+            clockEpochMs = { unverifiedEnv.nowMs },
+            posPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator { product ->
+                val status = unverifiedVerifier.verify(product)
+                PosActivationPrerequisites(
+                    contractVerified = status.verified,
+                    adapterRegisteredAndEnabled = true,
+                    activeSigningKeyAvailable = true,
+                    trustedKeyVerifiedForPos = true,
+                    blockerDetail = status.blockerReason,
+                )
+            },
+        )
+        val posLegacy = unverifiedEnv.productRepo.getByProductId(PlatformProductIds.POS_PARFUM).getOrNull()!!
+        unverifiedEnv.productRepo.counts[PlatformProductIds.POS_PARFUM] = ProductRelatedCounts(tenantsCount = 2, devicesCount = 3)
+        val blockedPos = unverifiedUpdate(
+            UpdateProductRequest(
+                internalId = posLegacy.id,
+                productId = posLegacy.productId,
+                name = posLegacy.name,
+                applicationId = posLegacy.applicationId,
+                androidNamespace = posLegacy.androidNamespace,
+                currentContractVersion = "POSQR-V2",
+                adapterKey = posLegacy.adapterKey,
+                integrationStatus = IntegrationStatus.ENABLED,
+                metadataJson = posLegacy.metadataJson,
+                reason = "Percobaan aktivasi tanpa verifikasi kontrak RELEASE",
+            ),
+        )
+        assertTrue(blockedPos is DomainResult.Failure)
+        assertEquals(DomainErrorCode.ADAPTER_UNAVAILABLE, blockedPos.errorOrNull()?.code)
+        assertTrue(blockedPos.errorOrNull()!!.message.contains("Pos-parfum-refil"))
+        assertEquals(
+            IntegrationStatus.DISABLED_PENDING_CONTRACT,
+            unverifiedEnv.productRepo.getByProductId(PlatformProductIds.POS_PARFUM).getOrNull()!!.integrationStatus,
+        )
+
+        // 2. Jika seluruh prasyarat lulus, row lama DISABLED_PENDING_CONTRACT dapat dinaikkan
+        //    secara resmi lewat UpdateProductUseCase tanpa menghapus histori & dengan catatan audit.
+        val verifiedVerifier = PosReleaseContractVerifier {
+            PosReleaseContractStatus(verified = true, contractVersion = "POSQR-V2")
+        }
+        val verifiedUpdate = UpdateProductUseCase(
+            productRepository = unverifiedEnv.productRepo,
+            auditService = unverifiedEnv.auditService,
+            clockEpochMs = { unverifiedEnv.nowMs + 1000L },
+            posPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator { product ->
+                val status = verifiedVerifier.verify(product)
+                PosActivationPrerequisites(
+                    contractVerified = status.verified,
+                    adapterRegisteredAndEnabled = true,
+                    activeSigningKeyAvailable = true,
+                    trustedKeyVerifiedForPos = true,
+                    blockerDetail = status.blockerReason,
+                )
+            },
+        )
+        val activatedPos = verifiedUpdate(
+            UpdateProductRequest(
+                internalId = posLegacy.id,
+                productId = posLegacy.productId,
+                name = posLegacy.name,
+                applicationId = posLegacy.applicationId,
+                androidNamespace = posLegacy.androidNamespace,
+                currentContractVersion = "POSQR-V2",
+                adapterKey = posLegacy.adapterKey,
+                integrationStatus = IntegrationStatus.ENABLED,
+                metadataJson = posLegacy.metadataJson,
+                reason = "Aktivasi resmi setelah kontrak dan seluruh prasyarat lulus",
+            ),
+        )
+        assertTrue(activatedPos is DomainResult.Success)
+        val storedPos = unverifiedEnv.productRepo.getByProductId(PlatformProductIds.POS_PARFUM).getOrNull()!!
+        assertEquals(IntegrationStatus.ENABLED, storedPos.integrationStatus)
+        assertEquals("POSQR-V2", storedPos.currentContractVersion)
+        assertEquals(ProductAuditActions.PRODUCT_UPDATED, unverifiedEnv.auditRepo.events.last().action)
+        assertEquals(2, unverifiedEnv.productRepo.counts[PlatformProductIds.POS_PARFUM]?.tenantsCount)
+        assertEquals(3, unverifiedEnv.productRepo.counts[PlatformProductIds.POS_PARFUM]?.devicesCount)
+
+        // 3. LAUNDRY_MANAGEMENT tetap terkunci DISABLED_PENDING_CONTRACT walau evaluator mengembalikan true.
+        val laundry = unverifiedEnv.productRepo.getByProductId(PlatformProductIds.LAUNDRY_MANAGEMENT).getOrNull()!!
+        val blockedLaundry = verifiedUpdate(
+            UpdateProductRequest(
+                internalId = laundry.id,
+                productId = laundry.productId,
+                name = laundry.name,
+                applicationId = laundry.applicationId,
+                androidNamespace = laundry.androidNamespace,
+                currentContractVersion = "v1",
+                adapterKey = laundry.adapterKey,
+                integrationStatus = IntegrationStatus.ENABLED,
+                metadataJson = laundry.metadataJson,
+                reason = "Uji paksa aktifkan Laundry",
+            ),
+        )
+        assertTrue(blockedLaundry is DomainResult.Failure)
+        assertEquals(DomainErrorCode.ADAPTER_UNAVAILABLE, blockedLaundry.errorOrNull()?.code)
     }
 
     private class TestProductEnv {

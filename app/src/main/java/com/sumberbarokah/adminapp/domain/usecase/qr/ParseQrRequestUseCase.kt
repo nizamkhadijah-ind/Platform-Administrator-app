@@ -51,7 +51,7 @@ class ParseQrRequestUseCase(
                 val summary = req.toSafeSummary()
                 QrScanPreview(
                     status = QrValidationStatus.VALID,
-                    statusMessage = "QR Request valid (mode pratinjau saja).",
+                    statusMessage = buildValidStatusMessage(req.canonicalProductId),
                     errorCode = null,
                     protocol = req.protocol,
                     schemaVersion = req.schemaVersion,
@@ -100,6 +100,15 @@ class ParseQrRequestUseCase(
         }
     }
 
+    private fun buildValidStatusMessage(canonicalProductId: String): String = when (canonicalProductId) {
+        PlatformProductIds.POS_PARFUM ->
+            "QR Request POS valid. Memeriksa kesiapan produk, trusted key, dan binding."
+        PlatformProductIds.LAUNDRY_MANAGEMENT ->
+            "QR Request Laundry terbaca (adapter DISABLED_PENDING_CONTRACT)."
+        else ->
+            "QR Request valid."
+    }
+
     private fun formatProductDisplay(summary: QrSafeSummary): String =
         if (summary.wireProductId == summary.canonicalProductId) {
             summary.canonicalProductId
@@ -111,8 +120,8 @@ class ParseQrRequestUseCase(
         PlatformProductIds.LAUNDRY_MANAGEMENT ->
             "Adapter LAUNDRY_MANAGEMENT tetap DISABLED_PENDING_CONTRACT dan signing tetap nonaktif. Belum ada mutasi tenant, device, atau QR Response."
         PlatformProductIds.POS_PARFUM ->
-            "Protokol POS_PARFUM terdeteksi. Request v2 harus lolos verifikasi tanda tangan perangkat dan kode pencocokan sebelum binding atau penerbitan respons."
+            "Protokol POS_PARFUM terdeteksi. Request v2 harus lolos verifikasi tanda tangan perangkat, kesiapan produk, trusted key, dan kode pencocokan sebelum binding atau penerbitan respons."
         else ->
-            "Tahap ini hanya memindai, memvalidasi, dan menampilkan pratinjau QR Request tanpa mutasi database maupun signing."
+            "Validasi offline dijalankan secara bertahap dan fail-closed tanpa mengaktifkan adapter atau signing sebelum seluruh prasyarat lolos."
     }
 }

@@ -276,12 +276,12 @@
     <string name="device_history_related_ref_tag">(terkait transfer)</string>
     <string name="device_history_related_id">Terkait devices.id: %1$s</string>
     <string name="device_history_audit_id">audit_id: %1$s</string>
-    <string name="qr_scanner_entry_button">Scan QR Request (Pratinjau)</string>
+    <string name="qr_scanner_entry_button">Scan QR Request</string>
     <string name="qr_scanner_screen_title">Scan QR Request</string>
-    <string name="qr_scanner_offline_boundary_badge">Pemindaian offline • Mode pratinjau (adapter &amp; signing nonaktif)</string>
+    <string name="qr_scanner_offline_boundary_badge">Pemindaian offline • Validasi bertahap &amp; fail-closed</string>
     <string name="qr_camera_unavailable_body">Kamera perangkat tidak tersedia atau gagal dibuka.</string>
     <string name="qr_viewfinder_title">Arahkan Kamera ke QR Request</string>
-    <string name="qr_viewfinder_subtitle">Mendukung protokol POS (POSQR-REQ|v1|) dan Laundry (SBQR-REQ|v1|) secara offline.</string>
+    <string name="qr_viewfinder_subtitle">Mendukung protokol POS (POSQR-REQ|v2|) dan Laundry (SBQR-REQ|v1|) secara offline.</string>
     <string name="qr_camera_initializing">Menyiapkan kamera…</string>
     <string name="qr_processing_payload">Memvalidasi payload QR…</string>
     <string name="qr_permission_required_title">Izin Kamera Diperlukan</string>

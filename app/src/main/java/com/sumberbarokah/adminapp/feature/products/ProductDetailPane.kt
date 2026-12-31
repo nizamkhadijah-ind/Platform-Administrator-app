@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
+import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.model.Product
 import com.sumberbarokah.adminapp.domain.model.ProductStatus
@@ -219,7 +220,7 @@ fun ProductDetailPane(
                 }
 
                 // Peringatan eksplisit kesiapan QR (tanpa tombol penerbitan QR).
-                if (isLaundry || isPos || detail.qrIssuanceError != null) {
+                if (isLaundry || (isPos && product.integrationStatus != IntegrationStatus.ENABLED) || detail.qrIssuanceError != null) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = AdminWarningContainer,

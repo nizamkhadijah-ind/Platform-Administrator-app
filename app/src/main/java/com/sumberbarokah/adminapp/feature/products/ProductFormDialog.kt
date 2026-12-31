@@ -29,6 +29,7 @@ import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
 import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
+import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -46,6 +47,8 @@ fun ProductFormDialog(
         is ProductFormMode.Edit -> mode.canEditProductId
     }
     val isLaundryLocked = formState.mode is ProductFormMode.Edit && formState.mode.isLaundryCore
+    val isPosProduct = formState.mode is ProductFormMode.Edit &&
+        formState.mode.originalProductId == PlatformProductIds.POS_PARFUM
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -184,10 +187,10 @@ fun ProductFormDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = if (isLaundryLocked) {
-                                stringResource(id = R.string.product_laundry_integration_locked_note)
-                            } else {
-                                stringResource(id = R.string.product_integration_disabled_note)
+                            text = when {
+                                isLaundryLocked -> stringResource(id = R.string.product_laundry_integration_locked_note)
+                                isPosProduct -> stringResource(id = R.string.product_pos_qr_pending_body)
+                                else -> stringResource(id = R.string.product_integration_disabled_note)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = AdminWarning,

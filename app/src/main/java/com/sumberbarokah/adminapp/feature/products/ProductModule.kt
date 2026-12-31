@@ -13,7 +13,9 @@ import com.sumberbarokah.adminapp.domain.usecase.product.GetProductDetailUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ObserveProductsUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisiteEvaluator
 import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisites
+import com.sumberbarokah.adminapp.domain.usecase.product.PosReleaseContractVerifier
 import com.sumberbarokah.adminapp.domain.usecase.product.SetProductStatusUseCase
+import com.sumberbarokah.adminapp.domain.usecase.product.UnverifiedPosReleaseContractVerifier
 import com.sumberbarokah.adminapp.domain.usecase.product.UpdateProductUseCase
 import com.sumberbarokah.adminapp.domain.usecase.product.ValidateProductForQrUseCase
 import dagger.Module
@@ -30,6 +32,11 @@ object ProductModule {
     @Singleton
     fun provideValidateProductForQrUseCase(): ValidateProductForQrUseCase =
         ValidateProductForQrUseCase()
+
+    @Provides
+    @Singleton
+    fun providePosReleaseContractVerifier(): PosReleaseContractVerifier =
+        UnverifiedPosReleaseContractVerifier()
 
     @Provides
     fun provideObserveProductsUseCase(
@@ -59,6 +66,7 @@ object ProductModule {
         signingKeyRepository: SigningKeyRepository,
         signingService: SigningService,
         posTrustedKeyProvisioningGate: PosTrustedKeyProvisioningGate,
+        posReleaseContractVerifier: PosReleaseContractVerifier,
     ): PosActivationPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator { product ->
         val adapterMatches = product.adapterKey == PosParfumAdapter.ADAPTER_KEY
         val activeKey = when (
@@ -77,15 +85,17 @@ object ProductModule {
             null
         }
         val trustedKeyOk = trustedGateResult is DomainResult.Success
+        val contractStatus = posReleaseContractVerifier.verify(product)
         val blocker = when {
             !adapterMatches -> "adapter_key (${product.adapterKey}) tidak cocok dengan '${PosParfumAdapter.ADAPTER_KEY}'."
             !activeKeyAvailable -> "Signing key aktif Administrator belum tersedia di Android Keystore."
             trustedGateResult is DomainResult.Failure -> trustedGateResult.error.message
-            else -> "Interoperabilitas kontrak QR RELEASE pada repository pasangan Pos-parfum-refil belum diverifikasi."
+            !contractStatus.verified -> contractStatus.blockerReason
+                ?: UnverifiedPosReleaseContractVerifier.DEFAULT_UNVERIFIED_REASON
+            else -> null
         }
         PosActivationPrerequisites(
-            // Tetap false pada main sampai jalur RELEASE Pos-parfum-refil diverifikasi langsung.
-            contractVerified = false,
+            contractVerified = contractStatus.verified,
             adapterRegisteredAndEnabled = adapterMatches,
             activeSigningKeyAvailable = activeKeyAvailable,
             trustedKeyVerifiedForPos = trustedKeyOk,

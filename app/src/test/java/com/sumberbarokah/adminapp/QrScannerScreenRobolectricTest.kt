@@ -245,6 +245,43 @@ class QrScannerScreenRobolectricTest {
     }
 
     @Test
+    fun qrScannerCopyAndBadge_doNotDisplayPreviewModeOnlyLabels() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val entryButtonLabel = app.getString(R.string.qr_scanner_entry_button)
+        val boundaryBadge = app.getString(R.string.qr_scanner_offline_boundary_badge)
+        val viewfinderSubtitle = app.getString(R.string.qr_viewfinder_subtitle)
+
+        assertFalse(entryButtonLabel.contains("pratinjau", ignoreCase = true))
+        assertFalse(boundaryBadge.contains("mode pratinjau", ignoreCase = true))
+        assertFalse(boundaryBadge.contains("nonaktif", ignoreCase = true))
+        assertTrue(viewfinderSubtitle.contains("POSQR-REQ|v2|"))
+
+        val viewModel = createViewModel()
+        composeRule.setContent {
+            AdminAppTheme {
+                QrScannerScreen(viewModel = viewModel, onNavigateBack = {})
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            composeRule.onAllNodesWithText("mode pratinjau saja", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithText("Mode pratinjau", substring = true, ignoreCase = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertFalse(
+            composeRule.onAllNodesWithText("Validasi bertahap", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+    }
+
+    @Test
     fun uiStatusMapping_showsDistinctLabelsForUnknownAndMismatchStates() {
         val viewModel = createViewModel()
         composeRule.setContent {
