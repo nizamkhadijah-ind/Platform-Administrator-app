@@ -5,10 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.sumberbarokah.adminapp.core.security.AdminSessionState
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.core.security.BiometricAvailability
+import com.sumberbarokah.adminapp.core.backup.BackupCrypto
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyAttestationStore
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningGate
+import com.sumberbarokah.adminapp.core.security.SigningService
 import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.PinVerificationResult
+import com.sumberbarokah.adminapp.domain.model.SigningKey
 import com.sumberbarokah.adminapp.domain.model.SigningKeyLifecycleAction
 import com.sumberbarokah.adminapp.domain.model.SigningKeyRole
 import com.sumberbarokah.adminapp.domain.model.SigningKeyStatus
@@ -16,6 +19,7 @@ import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
 import com.sumberbarokah.adminapp.domain.usecase.security.BootstrapAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ChangeAdministratorPinUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningKeyBackupUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningPublicKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GenerateSigningKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GetAdministratorSetupStateUseCase
@@ -23,7 +27,9 @@ import com.sumberbarokah.adminapp.domain.usecase.security.ManageSigningKeyLifecy
 import com.sumberbarokah.adminapp.domain.usecase.security.ObserveSigningKeysUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
 import com.sumberbarokah.adminapp.domain.usecase.security.RecordPosTrustedKeyAttestationUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.RestoreSigningKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.UnlockAdministratorUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ValidateSigningKeyBackupUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyReauthenticationUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -56,6 +62,10 @@ class SecurityViewModel @Inject constructor(
     private val signingKeyRepository: SigningKeyRepository,
     private val recordPosTrustedKeyAttestationUseCase: RecordPosTrustedKeyAttestationUseCase,
     private val clearPosTrustedKeyAttestationUseCase: ClearPosTrustedKeyAttestationUseCase,
+    private val signingService: SigningService,
+    private val exportSigningKeyBackupUseCase: ExportSigningKeyBackupUseCase,
+    private val validateSigningKeyBackupUseCase: ValidateSigningKeyBackupUseCase,
+    private val restoreSigningKeyUseCase: RestoreSigningKeyUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -169,8 +179,34 @@ class SecurityViewModel @Inject constructor(
                 }
                 .collect { keys ->
                     _uiState.update { it.copy(signingKeys = keys) }
+                    refreshKeyRecoveryMetadata(keys)
                     refreshPosTrustedKeyVerification()
                 }
+        }
+    }
+
+    private fun refreshKeyRecoveryMetadata(keys: List<SigningKey> = _uiState.value.signingKeys) {
+        viewModelScope.launch {
+            val (recoverable, timestamps) = withContext(Dispatchers.IO) {
+                val recoverableSet = linkedSetOf<String>()
+                val tsMap = linkedMapOf<String, Long>()
+                for (key in keys) {
+                    if (signingService.isRecoverableKey(key.keystoreAlias)) {
+                        recoverableSet.add(key.keyId)
+                    }
+                    val ts = signingService.getKeyBackupTimestamp(key.keyId)
+                    if (ts != null && ts > 0L) {
+                        tsMap[key.keyId] = ts
+                    }
+                }
+                recoverableSet to tsMap
+            }
+            _uiState.update {
+                it.copy(
+                    recoverableKeyIds = recoverable,
+                    keyBackupTimestamps = timestamps,
+                )
+            }
         }
     }
 
@@ -347,6 +383,8 @@ class SecurityViewModel @Inject constructor(
                 pendingKeyAction = null,
                 reauthDialogError = null,
                 exportedPublicKey = null,
+                keyBackupDialog = null,
+                keyRestoreDialog = null,
             )
         }
     }
@@ -652,6 +690,304 @@ class SecurityViewModel @Inject constructor(
 
     fun dismissExportedPublicKey() {
         _uiState.update { it.copy(exportedPublicKey = null) }
+    }
+
+    fun onKeyBackupDestinationPicked(keyId: String, destinationUri: String?, displayName: String?) {
+        if (destinationUri.isNullOrBlank()) return
+        _uiState.update {
+            it.copy(
+                keyBackupDialog = KeyBackupDialogState(
+                    keyId = keyId,
+                    destinationUri = destinationUri,
+                    displayName = displayName,
+                ),
+                keyActionErrorMessage = null,
+                keyActionSuccessMessage = null,
+            )
+        }
+    }
+
+    fun dismissKeyBackupDialog() {
+        if (_uiState.value.isSubmitting) return
+        _uiState.update { it.copy(keyBackupDialog = null) }
+    }
+
+    fun submitExportKeyBackup(
+        password: String,
+        passwordConfirmation: String,
+        adminPin: String,
+        writeBackupBytes: (ByteArray) -> DomainResult<Unit>,
+    ) {
+        val dialog = _uiState.value.keyBackupDialog ?: return
+        if (_uiState.value.isSubmitting) return
+
+        val pinChars = adminPin.toCharArray()
+        val pwChars = password.toCharArray()
+        val confirmChars = passwordConfirmation.toCharArray()
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSubmitting = true,
+                    keyBackupDialog = dialog.copy(errorMessage = null),
+                )
+            }
+            try {
+                val proof = verifyPinForSensitiveAction(pinChars) { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            keyBackupDialog = dialog.copy(errorMessage = err),
+                        )
+                    }
+                } ?: return@launch
+
+                authManager.storeReauthProof(proof)
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        exportSigningKeyBackupUseCase(
+                            keyId = dialog.keyId,
+                            password = pwChars,
+                            passwordConfirmation = confirmChars,
+                            reauthProof = proof,
+                            writeBackupBytes = writeBackupBytes,
+                        )
+                    }
+                } finally {
+                    authManager.clearReauthProof()
+                }
+
+                when (result) {
+                    is DomainResult.Success -> {
+                        refreshKeyRecoveryMetadata()
+                        _uiState.update {
+                            it.copy(
+                                isSubmitting = false,
+                                keyBackupDialog = null,
+                                keyActionSuccessMessage = "Cadangan kunci (${result.value.keyId}) berhasil disimpan. Simpan file dan password di tempat aman.",
+                                keyActionErrorMessage = null,
+                            )
+                        }
+                    }
+                    is DomainResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isSubmitting = false,
+                                keyBackupDialog = dialog.copy(errorMessage = result.error.message),
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                PinSecurityPolicy.zeroize(pinChars)
+                BackupCrypto.zeroize(pwChars)
+                BackupCrypto.zeroize(confirmChars)
+            }
+        }
+    }
+
+    fun onKeyRestoreSourcePicked(sourceUri: String?, displayName: String?) {
+        if (sourceUri.isNullOrBlank()) return
+        _uiState.update {
+            it.copy(
+                keyRestoreDialog = KeyRestoreDialogState(
+                    sourceUri = sourceUri,
+                    displayName = displayName,
+                ),
+                keyActionErrorMessage = null,
+                keyActionSuccessMessage = null,
+            )
+        }
+    }
+
+    fun dismissKeyRestoreDialog() {
+        if (_uiState.value.isSubmitting) return
+        _uiState.update { it.copy(keyRestoreDialog = null) }
+    }
+
+    fun toggleConfirmReplaceActiveKey(confirmed: Boolean) {
+        _uiState.update { state ->
+            state.copy(keyRestoreDialog = state.keyRestoreDialog?.copy(confirmReplaceActive = confirmed))
+        }
+    }
+
+    fun submitValidateKeyRestore(backupBytes: ByteArray, password: String) {
+        val dialog = _uiState.value.keyRestoreDialog ?: return
+        if (_uiState.value.isSubmitting || dialog.isValidating) return
+        val pwChars = password.toCharArray()
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    keyRestoreDialog = dialog.copy(
+                        isValidating = true,
+                        errorMessage = null,
+                        preview = null,
+                        confirmReplaceActive = false,
+                    ),
+                )
+            }
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    validateSigningKeyBackupUseCase(backupBytes = backupBytes, password = pwChars)
+                }
+                when (res) {
+                    is DomainResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                keyRestoreDialog = dialog.copy(
+                                    isValidating = false,
+                                    errorMessage = null,
+                                    preview = res.value,
+                                    confirmReplaceActive = false,
+                                ),
+                            )
+                        }
+                    }
+                    is DomainResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                keyRestoreDialog = dialog.copy(
+                                    isValidating = false,
+                                    errorMessage = res.error.message,
+                                    preview = null,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                BackupCrypto.zeroize(pwChars)
+            }
+        }
+    }
+
+    fun submitConfirmKeyRestore(
+        backupBytes: ByteArray,
+        password: String,
+        adminPin: String,
+        activateRestoredKey: Boolean = true,
+    ) {
+        val dialog = _uiState.value.keyRestoreDialog ?: return
+        if (_uiState.value.isSubmitting || dialog.preview == null) return
+
+        val pinChars = adminPin.toCharArray()
+        val pwChars = password.toCharArray()
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSubmitting = true,
+                    keyRestoreDialog = dialog.copy(errorMessage = null),
+                )
+            }
+            try {
+                val proof = verifyPinForSensitiveAction(pinChars) { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            keyRestoreDialog = dialog.copy(errorMessage = err),
+                        )
+                    }
+                } ?: return@launch
+
+                authManager.storeReauthProof(proof)
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        restoreSigningKeyUseCase(
+                            backupBytes = backupBytes,
+                            password = pwChars,
+                            reauthProof = proof,
+                            confirmReplaceActiveKey = dialog.confirmReplaceActive,
+                            activateRestoredKey = activateRestoredKey,
+                        )
+                    }
+                } finally {
+                    authManager.clearReauthProof()
+                }
+
+                when (result) {
+                    is DomainResult.Success -> {
+                        refreshKeyRecoveryMetadata()
+                        refreshPosTrustedKeyVerification()
+                        _uiState.update {
+                            it.copy(
+                                isSubmitting = false,
+                                keyRestoreDialog = null,
+                                keyActionSuccessMessage = "Kunci identitas (${result.value.keyId}) berhasil dipulihkan dan terverifikasi. Kunci lama tetap tersimpan tanpa dihapus.",
+                                keyActionErrorMessage = null,
+                            )
+                        }
+                    }
+                    is DomainResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isSubmitting = false,
+                                keyRestoreDialog = dialog.copy(errorMessage = result.error.message),
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                PinSecurityPolicy.zeroize(pinChars)
+                BackupCrypto.zeroize(pwChars)
+            }
+        }
+    }
+
+    private suspend fun verifyPinForSensitiveAction(
+        pinChars: CharArray,
+        onError: (String) -> Unit,
+    ): com.sumberbarokah.adminapp.domain.model.ReauthenticationProof? {
+        val reauthRes = withContext(Dispatchers.Default) {
+            verifyReauthenticationUseCase(pinChars)
+        }
+        return when (reauthRes) {
+            is DomainResult.Failure -> {
+                onError(reauthRes.error.message)
+                null
+            }
+            is DomainResult.Success -> when (val outcome = reauthRes.value) {
+                is PinVerificationResult.Unlocked -> outcome.reauthenticationProof
+                is PinVerificationResult.WrongPin -> {
+                    onError("PIN salah. Sisa percobaan: ${outcome.attemptsBeforeLockout}.")
+                    null
+                }
+                is PinVerificationResult.LockedOut -> {
+                    authManager.updateLockState(outcome.failedAttempts, outcome.lockoutUntilEpochMs)
+                    syncLockoutCountdown(outcome.lockoutUntilEpochMs)
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            keyBackupDialog = null,
+                            keyRestoreDialog = null,
+                        )
+                    }
+                    null
+                }
+                PinVerificationResult.RecoveryRequired -> {
+                    authManager.markRecoveryRequired()
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            keyBackupDialog = null,
+                            keyRestoreDialog = null,
+                        )
+                    }
+                    null
+                }
+                PinVerificationResult.NotConfigured -> {
+                    onError("Administrator belum diinisialisasi.")
+                    null
+                }
+            }
+        }
     }
 
     private fun syncLockoutCountdown(lockoutUntilEpochMs: Long?) {

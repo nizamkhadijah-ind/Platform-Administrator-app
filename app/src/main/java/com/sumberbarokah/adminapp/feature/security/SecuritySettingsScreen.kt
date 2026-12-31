@@ -1,6 +1,11 @@
 package com.sumberbarokah.adminapp.feature.security
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -47,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,13 +62,21 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.R
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningContract
+import com.sumberbarokah.adminapp.core.security.SigningKeyBackupCrypto
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
 import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
 import com.sumberbarokah.adminapp.domain.model.AdministratorDeviceStatus
+import com.sumberbarokah.adminapp.domain.model.DomainError
+import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
+import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.SigningKeyLifecycleAction
 import com.sumberbarokah.adminapp.domain.model.SigningKeyStatus
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,8 +95,44 @@ fun SecuritySettingsScreen(
     onDismissPendingKeyAction: () -> Unit,
     modifier: Modifier = Modifier,
     onRecheckPosTrustedKey: () -> Unit = {},
+    onKeyBackupDestinationPicked: (keyId: String, destinationUri: String?, displayName: String?) -> Unit = { _, _, _ -> },
+    onSubmitExportKeyBackup: (password: String, passwordConfirmation: String, adminPin: String, writeBackupBytes: (ByteArray) -> DomainResult<Unit>) -> Unit = { _, _, _, _ -> },
+    onDismissKeyBackupDialog: () -> Unit = {},
+    onKeyRestoreSourcePicked: (sourceUri: String?, displayName: String?) -> Unit = { _, _ -> },
+    onValidateKeyRestore: (backupBytes: ByteArray, password: String) -> Unit = { _, _ -> },
+    onToggleConfirmReplaceActiveKey: (Boolean) -> Unit = {},
+    onConfirmKeyRestore: (backupBytes: ByteArray, password: String, adminPin: String) -> Unit = { _, _, _ -> },
+    onDismissKeyRestoreDialog: () -> Unit = {},
 ) {
     BackHandler(onBack = onNavigateBack)
+
+    val context = LocalContext.current
+    var pendingBackupKeyId by remember { mutableStateOf<String?>(null) }
+
+    val exportKeySafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri: Uri? ->
+        val targetKeyId = pendingBackupKeyId
+        pendingBackupKeyId = null
+        if (uri != null && !targetKeyId.isNullOrBlank()) {
+            onKeyBackupDestinationPicked(
+                targetKeyId,
+                uri.toString(),
+                resolveSecurityDisplayName(context, uri),
+            )
+        }
+    }
+
+    val restoreKeySafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onKeyRestoreSourcePicked(
+                uri.toString(),
+                resolveSecurityDisplayName(context, uri),
+            )
+        }
+    }
 
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
@@ -374,11 +425,38 @@ fun SecuritySettingsScreen(
                                     onRevoke = {
                                         onRequestKeyAction(key.keyId, SigningKeyLifecycleAction.REVOKE)
                                     },
+                                    isRecoverable = key.keyId in uiState.recoverableKeyIds,
+                                    lastBackupAtEpochMs = uiState.keyBackupTimestamps[key.keyId],
+                                    onBackupKey = {
+                                        pendingBackupKeyId = key.keyId
+                                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                        exportKeySafLauncher.launch("${key.keyId}-$stamp.${SigningKeyBackupCrypto.FILE_EXTENSION}")
+                                    },
                                 )
                             }
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                        OutlinedButton(
+                            onClick = { restoreKeySafLauncher.launch(arrayOf("*/*")) },
+                            enabled = !uiState.isSubmitting,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("security_restore_key_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Restore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(id = R.string.security_key_restore_button),
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
 
                         // Membuat kunci baru bukan tindakan utama dan disertai peringatan dampak.
                         Surface(
@@ -537,6 +615,88 @@ fun SecuritySettingsScreen(
             onDismiss = onDismissPendingKeyAction,
         )
     }
+
+    uiState.keyBackupDialog?.let { backupDialog ->
+        KeyBackupExportDialog(
+            state = backupDialog,
+            isSubmitting = uiState.isSubmitting,
+            onSubmit = { password, confirmPassword, adminPin ->
+                onSubmitExportKeyBackup(password, confirmPassword, adminPin) { bytes ->
+                    writeBytesToSecurityUri(context, Uri.parse(backupDialog.destinationUri), bytes)
+                }
+            },
+            onDismiss = onDismissKeyBackupDialog,
+        )
+    }
+
+    uiState.keyRestoreDialog?.let { restoreDialog ->
+        KeyBackupRestoreDialog(
+            state = restoreDialog,
+            isSubmitting = uiState.isSubmitting,
+            onValidate = { password ->
+                val bytes = readBoundedBytesFromSecurityUri(
+                    context = context,
+                    uri = Uri.parse(restoreDialog.sourceUri),
+                    maxBytes = SigningKeyBackupCrypto.MAX_FILE_BYTES,
+                )
+                onValidateKeyRestore(bytes ?: ByteArray(0), password)
+            },
+            onToggleConfirmReplace = onToggleConfirmReplaceActiveKey,
+            onConfirmRestore = { password, adminPin ->
+                val bytes = readBoundedBytesFromSecurityUri(
+                    context = context,
+                    uri = Uri.parse(restoreDialog.sourceUri),
+                    maxBytes = SigningKeyBackupCrypto.MAX_FILE_BYTES,
+                )
+                onConfirmKeyRestore(bytes ?: ByteArray(0), password, adminPin)
+            },
+            onDismiss = onDismissKeyRestoreDialog,
+        )
+    }
+}
+
+private fun resolveSecurityDisplayName(context: Context, uri: Uri): String? = try {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+} catch (_: Throwable) {
+    null
+}
+
+private fun writeBytesToSecurityUri(context: Context, uri: Uri, bytes: ByteArray): DomainResult<Unit> = try {
+    val stream = context.contentResolver.openOutputStream(uri, "wt")
+        ?: return DomainResult.Failure(
+            DomainError(DomainErrorCode.STORAGE_FAILURE, "Lokasi file tujuan tidak dapat dibuka."),
+        )
+    stream.use { out ->
+        out.write(bytes)
+        out.flush()
+    }
+    DomainResult.Success(Unit)
+} catch (_: Throwable) {
+    DomainResult.Failure(
+        DomainError(DomainErrorCode.STORAGE_FAILURE, "Gagal menulis file cadangan kunci ke penyimpanan."),
+    )
+}
+
+private fun readBoundedBytesFromSecurityUri(context: Context, uri: Uri, maxBytes: Int): ByteArray? = try {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                return ByteArray(maxBytes + 1)
+            }
+            out.write(buf, 0, read)
+        }
+        out.toByteArray()
+    }
+} catch (_: Throwable) {
+    null
 }
 
 private data class StatusBannerModel(

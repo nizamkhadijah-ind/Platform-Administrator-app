@@ -83,6 +83,17 @@ interface SigningService {
     ): DomainResult<PublicKeyExport>
 
     /**
+     * Mengecek apakah alias key ini disimpan di penyimpanan lokal terenkripsi yang dapat dicadangkan & dipulihkan.
+     * Alias legacy Android Keystore non-exportable mengembalikan false.
+     */
+    fun isRecoverableKey(keystoreAlias: String?): Boolean = false
+
+    /**
+     * Mengembalikan timestamp (epoch ms) pencadangan terakhir untuk keyId tertentu, atau null bila belum dicadangkan.
+     */
+    fun getKeyBackupTimestamp(keyId: String): Long? = null
+
+    /**
      * Menghapus key Keystore yang belum pernah ter-commit ke database (rollback cleanup saja).
      * Tidak boleh digunakan untuk menghapus key historis yang sudah tercatat di signing_keys.
      */

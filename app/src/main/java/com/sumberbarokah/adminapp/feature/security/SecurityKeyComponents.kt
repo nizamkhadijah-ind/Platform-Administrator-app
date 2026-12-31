@@ -82,6 +82,9 @@ internal fun SigningKeyMetadataRow(
     onActivate: () -> Unit,
     onRetire: () -> Unit,
     onRevoke: () -> Unit,
+    isRecoverable: Boolean = false,
+    lastBackupAtEpochMs: Long? = null,
+    onBackupKey: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     var showTechDetails by remember(signingKey.keyId) { mutableStateOf(false) }
@@ -169,6 +172,43 @@ internal fun SigningKeyMetadataRow(
             }
         }
 
+        // Status ketersediaan cadangan / kunci lama (hanya metadata non-rahasia)
+        val (backupBadgeText, backupBadgeBg, backupBadgeFg) = when {
+            !isRecoverable -> Triple(
+                stringResource(id = R.string.security_key_backup_status_legacy),
+                AdminWarningContainer,
+                AdminWarning,
+            )
+            lastBackupAtEpochMs != null -> Triple(
+                stringResource(
+                    id = R.string.security_key_backup_status_backed_up,
+                    formatKeyBackupDate(lastBackupAtEpochMs),
+                ),
+                AdminSuccessContainer,
+                AdminSuccess,
+            )
+            else -> Triple(
+                stringResource(id = R.string.security_key_backup_status_not_backed_up),
+                AdminWarningContainer,
+                AdminWarning,
+            )
+        }
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = backupBadgeBg,
+            border = BorderStroke(1.dp, backupBadgeFg.copy(alpha = 0.2f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("signing_key_backup_status_${signingKey.keyId}"),
+        ) {
+            Text(
+                text = backupBadgeText,
+                style = MaterialTheme.typography.bodySmall,
+                color = backupBadgeFg,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -181,6 +221,17 @@ internal fun SigningKeyMetadataRow(
                     .testTag("export_public_key_${signingKey.keyId}"),
             ) {
                 Text(stringResource(id = R.string.security_export_public_key_button))
+            }
+            if (isRecoverable && onBackupKey != null && signingKey.status != SigningKeyStatus.REVOKED) {
+                OutlinedButton(
+                    onClick = onBackupKey,
+                    enabled = !isSubmitting,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("backup_signing_key_${signingKey.keyId}"),
+                ) {
+                    Text(stringResource(id = R.string.security_key_backup_button))
+                }
             }
             if (signingKey.status == SigningKeyStatus.PENDING) {
                 Button(

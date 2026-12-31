@@ -306,8 +306,8 @@ Aturan:
 - Password tidak disimpan/log.
 - Validasi dilakukan sebelum database aktif disentuh.
 - Restore masuk maintenance mode dan mencegah mutasi paralel.
-- Backup tidak berisi private key Keystore.
-- Recovery perangkat baru memerlukan Root authorization terhadap Administrator Signing Key baru.
+- Backup database (`SBADM-BKP`) tidak berisi private key; pemulihan identitas signing key recoverable dilakukan melalui file cadangan kunci terenkripsi terpisah (`SBADM-KEY`).
+- Recovery perangkat baru tanpa cadangan kunci lama tetap memerlukan Root authorization terhadap Administrator Signing Key baru.
 
 ## 4. Kontrak QR Lintas Produk
 
@@ -393,11 +393,13 @@ SigningService menyediakan operasi logis:
 - activateNewAdministratorKey(authorizationEnvelope)
 
 Ketentuan:
-- Interface tidak mengekspos private key bytes.
-- Private key administrator berada di Android Keystore.
+- Interface `SigningService` tidak mengekspos private key bytes atau objek `PrivateKey`.
+- `key_id` kunci baru diturunkan secara deterministik: `adm-` + 12 karakter pertama SHA-256 hex lowercase dari byte X.509 SPKI yang dinormalisasi; validasi selalu membandingkan fingerprint lengkap.
+- Private key Admin recoverable (ECDSA P-256, PKCS#8) disimpan terenkripsi lokal (AES-256-GCM) dengan kunci pembungkus Android Keystore di internal app storage (`RecoverableSigningKeyStore`). Alias legacy `admin_signing_*` tetap dipertahankan tanpa penghapusan/migrasi diam-diam.
+- Satu-satunya jalur ekspor private key adalah file cadangan kunci terenkripsi dan terautentikasi (`SBADM-KEY`, Argon2id 19 MiB / 2 iter / p=1 / 32 byte + AES-256-GCM + AAD seluruh header) yang diekspor pemilik melalui SAF.
 - Root private key tetap offline.
 - Jika signing gagal atau trusted public key POS belum ter-provision (`PosTrustedKeyProvisioningGate`), error `SIGNING_UNAVAILABLE` (fail-closed).
-- Untuk kompatibilitas dengan implementasi POS yang telah diaudit: `signPosCanonicalResponse` menandatangani `canonicalResponseBytes` (length-prefixed UTF-8) memakai Android Keystore ECDSA P-256 / `SHA256withECDSA` format DER, kompatibel dengan `EcdsaQrSignatureVerifier` (`X.509 SPKI`) di POS. `SigningService.sign(...)` umum tetap fail-closed untuk produk/kontrak lain yang belum disetujui.
+- Untuk kompatibilitas dengan implementasi POS yang telah diaudit: `signPosCanonicalResponse` menandatangani `canonicalResponseBytes` (length-prefixed UTF-8) memakai ECDSA P-256 / `SHA256withECDSA` format DER Base64URL tanpa padding, kompatibel dengan `EcdsaQrSignatureVerifier` (`X.509 SPKI`) di POS. `SigningService.sign(...)` umum tetap fail-closed untuk produk/kontrak lain yang belum disetujui.
 - Key lifecycle, Root authorization, distribusi trusted SPKI key lintas aplikasi, dan rotation protocol tetap harus diselesaikan sebelum produksi. Algoritme/canonicalization untuk produk selain POS tidak boleh diasumsikan sama sebelum kontraknya disepakati.
 - Jangan membuat fallback unsigned response.
 
@@ -529,7 +531,7 @@ Input: `validatedBackupToken`, `reauthenticationProof`.
 - Buat rollback copy database aktif; swap hasil validasi secara atomik; reopen dan verifikasi.
 - Bila swap/reopen/verifikasi gagal, rollback database aktif dan catat kegagalan. Jangan keluar maintenance mode dengan database yang tidak terverifikasi.
 - Audit hasil hanya setelah keadaan database final diketahui.
-- Private key Android Keystore tidak ada di backup dan tidak dianggap pulih.
+- Private key tidak disimpan dalam backup database `SBADM-BKP`. Untuk memulihkan identitas Administrator Signing Key recoverable yang sama, gunakan alur cadangan/pemulihan kunci terenkripsi terpisah (`SBADM-KEY`, validasi header → GCM/AAD → PKCS#8 & SPKI → challenge sign/verify → fingerprint & `key_id` → reauth PIN → konfirmasi penggantian → simpan terenkripsi lokal + audit atomik).
 
 ### Administrator Recovery
 - Pada perangkat baru, buat keypair administrator baru di Android Keystore.

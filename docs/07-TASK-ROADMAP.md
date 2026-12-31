@@ -98,9 +98,10 @@
 - App Lock tampil pada pembukaan ulang; PIN salah memicu throttling/lockout.
 - Ubah PIN memerlukan autentikasi ulang; lupa PIN tidak memiliki bypass lokal dan hanya diarahkan ke recovery resmi.
 - Biometrik opsional dan tidak menggantikan Root-authorized recovery.
-- SigningService tidak mengekspos private key bytes; generate key, aktivasi, ekspor public key/fingerprint, retire/revoke metadata tersedia sesuai kontrak yang disetujui.
-- Key metadata disimpan di signing_keys; private key tidak masuk Room/backup.
-- Root authorization dan algoritma/canonicalization tetap interface/pending sampai kontrak resmi tersedia; jangan membuat recovery produksi palsu.
+- `SigningService` tidak mengekspos private key bytes; identitas `key_id` deterministik (`adm-` + 12 karakter pertama SHA-256 hex lowercase dari SPKI); private key Admin recoverable disimpan terenkripsi lokal (AES-256-GCM dengan kunci pembungkus Android Keystore) di internal app storage (`RecoverableSigningKeyStore`).
+- Metadata publik disimpan di `signing_keys`; private key plaintext tidak masuk Room/DataStore/SharedPreferences/backup database `SBADM-BKP`. Satu-satunya jalur ekspor private key adalah file cadangan kunci terenkripsi `SBADM-KEY` (Argon2id + AES-256-GCM) melalui SAF.
+- Kunci legacy non-exportable (`admin_signing_*`) tetap dipertahankan tanpa penghapusan/migrasi diam-diam dan ditandai belum memiliki cadangan yang dapat dipulihkan.
+- Root authorization tetap interface/pending sampai kontrak resmi tersedia; jangan membuat recovery produksi palsu.
 - Tidak ada debug/fake signing key pada release.
 **Tes:** TC-04.
 
@@ -288,8 +289,8 @@
 - Snapshot database konsisten terhadap transaksi aktif dan WAL.
 - Validasi GCM, schema/app compatibility, SQLite `integrity_check`, dan `foreign_key_check` selesai sebelum database aktif disentuh.
 - Restore memakai maintenance mode, rollback copy, swap/reopen verification; file gagal tidak merusak database aktif.
-- Keystore private key lama tidak dianggap pulih dari backup.
-- Perangkat baru membuat key baru dan wajib Root authorization terverifikasi; jika Root public key/protokol belum tersedia, recovery lintas perangkat fail-closed.
+- Keystore private key legacy tidak dianggap pulih dari backup database `SBADM-BKP`; identitas signing key recoverable dapat dicadangkan dan dipulihkan melalui file terenkripsi terpisah `SBADM-KEY` (Argon2id + AES-256-GCM, challenge sign/verify, pencocokan fingerprint & `key_id`, reauth PIN, konfirmasi eksplisit penggantian key aktif).
+- Perangkat baru tanpa cadangan kunci lama membuat key baru dan wajib Root authorization terverifikasi; jika Root public key/protokol belum tersedia, recovery lintas perangkat fail-closed.
 - Pemilik wajib menonaktifkan perangkat lama secara operasional sebelum perangkat baru diaktifkan; UI menjelaskan bahwa pencabutan teknis perangkat lama yang offline tidak dapat dijamin.
 **Tes:** TC-14, TC-14A, TC-14B.
 
@@ -316,8 +317,8 @@ T14 menggunakan keputusan berikut:
 - Library Argon2id harus terpelihara dan kompatibel dengan Gradle/minSdk proyek. Pilih versi hanya setelah inspeksi konfigurasi; jika tidak tersedia/kompatibel, tandai [TERHALANG], jangan ganti algoritma/parameter.
 - Snapshot harus konsisten terhadap transaksi dan WAL.
 - Restore wajib decrypt ke file sementara, cek schema/app compatibility, SQLite `integrity_check` dan `foreign_key_check`, kemudian maintenance mode + rollback copy + swap/reopen verification.
-- Password/derived key/plaintext sementara tidak disimpan/log; private key Keystore tidak masuk backup.
-- Recovery perangkat baru membuat key baru dan membutuhkan Root authorization yang mengikat device identity, public-key fingerprint, authorization ID, expiry, serta anti-replay. Root public key/protokol belum tersedia berarti recovery lintas perangkat tetap [TERHALANG] dan fail-closed.
+- Password/derived key/plaintext sementara tidak disimpan/log; private key tidak masuk backup database `SBADM-BKP` dan hanya keluar perangkat dalam payload terenkripsi `SBADM-KEY`.
+- Recovery perangkat baru tanpa cadangan kunci lama membuat key baru dan membutuhkan Root authorization yang mengikat device identity, public-key fingerprint, authorization ID, expiry, serta anti-replay. Root public key/protokol belum tersedia berarti recovery lintas perangkat tetap [TERHALANG] dan fail-closed.
 - Pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional sebelum perangkat baru diaktifkan.
 - Batasan: sistem offline tidak dapat menjamin pencabutan teknis perangkat lama yang terputus. Acceptance hanya dapat menyatakan prosedur operasional dan penjelasan UI, bukan jaminan teknis dua perangkat tidak pernah aktif bersamaan.
 

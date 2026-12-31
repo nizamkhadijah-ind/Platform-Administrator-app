@@ -65,15 +65,15 @@
 ## 5. Aturan Keamanan
 
 1. Jangan pernah menanam Root private key, Administrator private key, PIN, password backup, token, atau secret di source, resource, BuildConfig, log, test fixture rilis, maupun repository.
-2. Private signing key hanya diakses melalui SigningService dan Android Keystore; jangan ekspor byte private key.
+2. Private signing key hanya diakses melalui `SigningService` dan `RecoverableSigningKeyStore` (atau alias legacy Android Keystore). Jangan pernah mengekspor private key plaintext; satu-satunya ekspor yang diizinkan adalah payload cadangan kunci terenkripsi `SBADM-KEY` (Argon2id + AES-256-GCM).
 3. Root Signing Key tetap offline dan tidak digunakan untuk signing lisensi harian.
 4. Product App hanya menerima public key/chain untuk verifikasi.
-5. Autentikasi ulang untuk pembayaran verify/reject, penerbitan lisensi, revoke/suspend sensitif, backup export/restore, dan recovery.
+5. Autentikasi ulang untuk pembayaran verify/reject, penerbitan lisensi, revoke/suspend sensitif, backup export/restore, cadangan/pemulihan kunci, dan recovery.
 6. Input QR dan file backup adalah input tidak tepercaya: batasi ukuran, validasi encoding/versi, tangani malformed input.
-7. Jangan tampilkan stack trace, secret, payload sensitif utuh, atau URI privat ke log/UI.
+7. Jangan tampilkan stack trace, secret, private key, payload sensitif utuh, atau URI privat ke log/UI.
 8. Jangan membuat fallback unsigned QR, debug key, atau bypass recovery pada release.
-9. Backup wajib authenticated encryption; validasi lengkap sebelum database aktif disentuh.
-10. Root authorization tidak boleh dilewati. Restore database tidak memulihkan private key Keystore lama.
+9. Backup wajib authenticated encryption; validasi lengkap sebelum database atau key aktif disentuh.
+10. Root authorization tidak boleh dilewati pada recovery otoritas baru. Restore database (`SBADM-BKP`) tidak memulihkan private key lama; gunakan restore kunci terenkripsi (`SBADM-KEY`) untuk identitas key recoverable yang sama.
 11. Gunakan prinsip least privilege dan fail-closed.
 
 
@@ -82,13 +82,13 @@
 1. Gunakan hanya AES-256-GCM dengan Argon2id parameter tetap: 19 MiB, 2 iterations, parallelism 1, output 32 byte; salt 16 byte, nonce 12 byte, tag 16 byte.
 2. Jangan membuat algoritma kriptografi, KDF, envelope, parser, atau primitive sendiri. Gunakan library Argon2id Android/JVM yang terpelihara; periksa Gradle/minSdk dan kompatibilitas sebelum memilih versi. Jangan mengarang versi dependency.
 3. Jangan mengubah/menurunkan parameter KDF, cipher, ukuran salt/nonce/tag, atau batas envelope tanpa persetujuan pemilik.
-4. Envelope wajib memakai magic `SBADM-BKP`; header maksimum 4 KiB dan file maksimum 512 MiB. Seluruh header wajib diautentikasi sebagai AES-GCM AAD. Tolak algoritma/parameter/versi/ukuran tidak dikenal sebelum alokasi besar.
-5. Password, derived key, plaintext snapshot, private key, dan secret tidak boleh disimpan permanen, dikirim ke log, atau dimasukkan ke backup. Bersihkan buffer/file sementara secepat mungkin.
+4. Envelope database wajib memakai magic `SBADM-BKP` (header maks. 4 KiB, file maks. 512 MiB). Envelope cadangan signing key terpisah wajib memakai magic `SBADM-KEY` (header maks. 4 KiB, file maks. 64 KiB). Seluruh header wajib diautentikasi sebagai AES-GCM AAD. Tolak algoritma/parameter/versi/ukuran tidak dikenal sebelum alokasi besar.
+5. Password, derived key, plaintext snapshot, private key plaintext, dan secret tidak boleh disimpan permanen, dikirim ke log, atau dimasukkan ke backup database `SBADM-BKP`. Private key hanya boleh keluar dari perangkat di dalam payload terenkripsi `SBADM-KEY`. Bersihkan buffer/file sementara secepat mungkin.
 6. Jangan menyalin database utama ketika WAL masih memiliki transaksi committed yang belum di-checkpoint. Gunakan snapshot SQLite konsisten dan barrier transaksi.
 7. Restore tidak boleh mengganti database aktif sebelum autentikasi GCM, kompatibilitas, SQLite integrity_check, dan foreign_key_check berhasil.
 8. Restore wajib maintenance mode, rollback copy, verifikasi reopen, dan pemulihan rollback saat gagal.
-9. Jangan menganggap private key Android Keystore ikut dipulihkan dari backup.
-10. Recovery perangkat baru wajib membuat key baru dan memverifikasi Root authorization terhadap Root public key tepercaya. Jika key/protokol Root belum tersedia, laporkan blocker dan fail-closed; jangan membuat fake key/certificate atau bypass.
+9. Restore database `SBADM-BKP` tidak memulihkan private key lama. Kunci legacy non-exportable tidak dapat diekspor dan tidak boleh dihapus/dimigrasi diam-diam; pemulihan identitas key recoverable wajib melalui file `SBADM-KEY` dengan validasi lengkap.
+10. Recovery perangkat baru tanpa cadangan kunci lama wajib membuat key baru dan memverifikasi Root authorization terhadap Root public key tepercaya. Jika key/protokol Root belum tersedia, laporkan blocker dan fail-closed; jangan membuat fake key/certificate atau bypass.
 11. Pemilik wajib menonaktifkan perangkat lama secara operasional sebelum perangkat baru diaktifkan. Jangan mengklaim aplikasi offline dapat mencabut perangkat lama yang terputus atau menjamin single-active-admin secara teknis.
 12. Jangan mengaktifkan recovery lintas perangkat hanya berdasarkan password backup atau PIN lokal.
 

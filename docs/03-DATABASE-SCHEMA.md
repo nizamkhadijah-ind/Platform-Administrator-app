@@ -287,7 +287,7 @@ Metadata kunci; bukan private key.
 | created_at | INTEGER | NOT NULL |
 | updated_at | INTEGER | NOT NULL |
 
-Tidak ada kolom private_key. Jangan menyimpan Root private key atau Administrator private key dalam database/backup.
+Tidak ada kolom `private_key` pada Room. Jangan pernah menyimpan Root private key atau Administrator private key plaintext di database, SharedPreferences, log, atau backup database (`SBADM-BKP`). Private key Admin recoverable disimpan terenkripsi lokal (AES-256-GCM dengan kunci pembungkus Android Keystore) di internal app storage dan hanya dapat diekspor melalui file cadangan kunci terenkripsi terpisah (`SBADM-KEY`). Alias `recoverable_admin_signing_<keyId>` membedakan kunci recoverable dari kunci legacy non-exportable `admin_signing_<keyId>`.
 
 ### 2.13 credit_lots
 
@@ -372,7 +372,7 @@ Metadata backup yang dibuat/di-restore.
 | status | TEXT | CREATED / EXPORTED / VERIFIED / RESTORED / REJECTED |
 | note | TEXT | nullable |
 
-Jangan simpan password backup, derived key, plaintext snapshot, atau private key. `integrity_digest` berisi SHA-256 dari keseluruhan file backup terenkripsi yang berhasil diekspor. Backup envelope memakai AES-256-GCM + Argon2id dengan parameter tetap yang ditetapkan di `docs/02-ARCHITECTURE.md`; file aktual disimpan melalui Storage Access Framework, sedangkan database hanya menyimpan metadata.
+Jangan simpan password backup, derived key, plaintext snapshot, atau private key di tabel `backup_records` maupun backup database `SBADM-BKP`. `integrity_digest` berisi SHA-256 dari keseluruhan file backup terenkripsi yang berhasil diekspor. Backup envelope database (`SBADM-BKP`) dan cadangan kunci terenkripsi (`SBADM-KEY`) memakai AES-256-GCM + Argon2id dengan parameter tetap yang ditetapkan di `docs/02-ARCHITECTURE.md`; file aktual disimpan melalui Storage Access Framework.
 
 ### 2.17 admin_security_state
 

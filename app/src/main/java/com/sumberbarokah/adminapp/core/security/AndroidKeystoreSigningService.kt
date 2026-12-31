@@ -35,38 +35,63 @@ import javax.inject.Singleton
  *   (`RECOVERY_NOT_AUTHORIZED`) sampai protokol Root resmi disetujui.
  */
 @Singleton
-class AndroidKeystoreSigningService @Inject constructor(
+class AndroidKeystoreSigningService internal constructor(
     private val rootAuthorizationVerifier: RootAuthorizationVerifier,
+    private val recoverableKeyStore: RecoverableSigningKeyStore?,
+    @Suppress("UNUSED_PARAMETER") marker: Unit,
 ) : SigningService {
 
-    override fun getActiveKeyMetadata(): DomainResult<PublicKeyExport?> = try {
-        val keyStore = loadAndroidKeyStore()
-        val aliases = keyStore.aliases()
-        var latestAlias: String? = null
-        while (aliases.hasMoreElements()) {
-            val alias = aliases.nextElement()
-            if (alias.startsWith(MANAGED_ALIAS_PREFIX)) {
-                latestAlias = alias
+    @Inject
+    constructor(
+        rootAuthorizationVerifier: RootAuthorizationVerifier,
+        recoverableKeyStore: RecoverableSigningKeyStore,
+    ) : this(rootAuthorizationVerifier, recoverableKeyStore, Unit)
+
+    constructor(
+        rootAuthorizationVerifier: RootAuthorizationVerifier,
+    ) : this(rootAuthorizationVerifier, null, Unit)
+
+    override fun getActiveKeyMetadata(): DomainResult<PublicKeyExport?> {
+        return try {
+            val recoverableMeta = recoverableKeyStore?.getLatestPublicKeyMetadata()
+            if (recoverableMeta != null) {
+                return DomainResult.Success(recoverableMeta)
             }
+            val keyStore = loadAndroidKeyStore()
+            val aliases = keyStore.aliases()
+            var latestAlias: String? = null
+            while (aliases.hasMoreElements()) {
+                val alias = aliases.nextElement()
+                if (isLegacySigningAlias(alias) && keyStore.getCertificate(alias) != null) {
+                    latestAlias = alias
+                }
+            }
+            if (latestAlias == null) {
+                DomainResult.Success(null)
+            } else {
+                val keyId = latestAlias.removePrefix(MANAGED_ALIAS_PREFIX)
+                exportPublicKeyFromKeyStore(keyStore, keyId, latestAlias, SigningKeyStatus.ACTIVE)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            DomainResult.Failure(
+                DomainError(
+                    code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                    message = "Android Keystore tidak dapat diakses saat membaca metadata kunci.",
+                ),
+            )
         }
-        if (latestAlias == null) {
-            DomainResult.Success(null)
-        } else {
-            val keyId = latestAlias.removePrefix(MANAGED_ALIAS_PREFIX)
-            exportPublicKeyFromKeyStore(keyStore, keyId, latestAlias, SigningKeyStatus.ACTIVE)
-        }
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (_: Throwable) {
-        DomainResult.Failure(
-            DomainError(
-                code = DomainErrorCode.SIGNING_UNAVAILABLE,
-                message = "Android Keystore tidak dapat diakses saat membaca metadata kunci.",
-            ),
-        )
     }
 
     override fun generateAdminSigningKey(keyId: String): DomainResult<KeyCreationResult> {
+        // Mode baru: hasilkan key EC P-256 recoverable dengan identitas deterministik adm-<12hex>.
+        // Alias legacy admin_signing_* di Android Keystore tidak pernah disentuh atau dihapus.
+        val store = recoverableKeyStore
+        if (store != null) {
+            return store.generateAndStore()
+        }
+
         val sanitizedKeyId = keyId.trim()
         if (!KEY_ID_REGEX.matches(sanitizedKeyId)) {
             return DomainResult.Failure(
@@ -116,7 +141,6 @@ class AndroidKeystoreSigningService @Inject constructor(
                     keystoreAlias = alias,
                     publicKeyPem = publicKeyPem,
                     publicKeyFingerprint = fingerprint,
-                    // Tetap null pada schema signing_keys sampai algoritma kontrak resmi disetujui.
                     algorithm = null,
                     validFrom = System.currentTimeMillis(),
                 ),
@@ -137,7 +161,17 @@ class AndroidKeystoreSigningService @Inject constructor(
         keyId: String,
         keystoreAlias: String,
     ): DomainResult<PublicKeyExport> {
-        if (!keystoreAlias.startsWith(MANAGED_ALIAS_PREFIX)) {
+        if (AdminKeyIdentity.isRecoverableAlias(keystoreAlias)) {
+            val store = recoverableKeyStore
+                ?: return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                        message = "Penyimpanan kunci recoverable belum tersedia.",
+                    ),
+                )
+            return store.exportPublicKey(keyId.trim(), SigningKeyStatus.PENDING)
+        }
+        if (!isLegacySigningAlias(keystoreAlias)) {
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.VALIDATION_ERROR,
@@ -162,7 +196,10 @@ class AndroidKeystoreSigningService @Inject constructor(
     }
 
     override fun isKeyAvailable(keystoreAlias: String): Boolean {
-        if (!keystoreAlias.startsWith(MANAGED_ALIAS_PREFIX)) return false
+        if (AdminKeyIdentity.isRecoverableAlias(keystoreAlias)) {
+            return recoverableKeyStore?.isAliasAvailable(keystoreAlias) == true
+        }
+        if (!isLegacySigningAlias(keystoreAlias)) return false
         return try {
             val keyStore = loadAndroidKeyStore()
             keyStore.containsAlias(keystoreAlias) && keyStore.getCertificate(keystoreAlias) != null
@@ -172,6 +209,13 @@ class AndroidKeystoreSigningService @Inject constructor(
             false
         }
     }
+
+    override fun isRecoverableKey(keystoreAlias: String?): Boolean =
+        AdminKeyIdentity.isRecoverableAlias(keystoreAlias) &&
+            recoverableKeyStore?.isAliasAvailable(keystoreAlias.orEmpty()) == true
+
+    override fun getKeyBackupTimestamp(keyId: String): Long? =
+        recoverableKeyStore?.getLastBackupAt(keyId)
 
     override fun sign(
         keyId: String,
@@ -210,7 +254,25 @@ class AndroidKeystoreSigningService @Inject constructor(
                 ),
             )
         }
-        if (keystoreAlias != aliasFor(sanitizedKeyId) || !keystoreAlias.startsWith(MANAGED_ALIAS_PREFIX)) {
+        if (AdminKeyIdentity.isRecoverableAlias(keystoreAlias)) {
+            if (keystoreAlias != AdminKeyIdentity.recoverableAliasFor(sanitizedKeyId)) {
+                return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                        message = "Alias signing key POS recoverable tidak cocok dengan key_id aktif.",
+                    ),
+                )
+            }
+            val store = recoverableKeyStore
+                ?: return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.SIGNING_UNAVAILABLE,
+                        message = "Penyimpanan kunci recoverable tidak tersedia.",
+                    ),
+                )
+            return store.signCanonicalPayload(sanitizedKeyId, canonicalPayload)
+        }
+        if (keystoreAlias != aliasFor(sanitizedKeyId) || !isLegacySigningAlias(keystoreAlias)) {
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.SIGNING_UNAVAILABLE,
@@ -279,7 +341,17 @@ class AndroidKeystoreSigningService @Inject constructor(
         }
 
     override fun deleteUncommittedKey(keystoreAlias: String): DomainResult<Unit> {
-        if (!keystoreAlias.startsWith(MANAGED_ALIAS_PREFIX)) {
+        if (AdminKeyIdentity.isRecoverableAlias(keystoreAlias)) {
+            val store = recoverableKeyStore
+                ?: return DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.STORAGE_FAILURE,
+                        message = "Penyimpanan kunci recoverable belum tersedia.",
+                    ),
+                )
+            return store.deleteUncommittedAlias(keystoreAlias)
+        }
+        if (!isLegacySigningAlias(keystoreAlias)) {
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.VALIDATION_ERROR,
@@ -343,6 +415,10 @@ class AndroidKeystoreSigningService @Inject constructor(
         private val KEY_ID_REGEX = Regex("^[A-Za-z0-9._-]{4,64}$")
 
         fun aliasFor(keyId: String): String = "$MANAGED_ALIAS_PREFIX$keyId"
+
+        internal fun isLegacySigningAlias(alias: String): Boolean =
+            alias.startsWith(MANAGED_ALIAS_PREFIX) &&
+                alias != AndroidKeystoreKeyWrappingCipher.WRAPPING_KEY_ALIAS
 
         internal fun encodePublicKeyPem(publicKey: PublicKey): String {
             val base64 = Base64.getEncoder().encodeToString(publicKey.encoded)

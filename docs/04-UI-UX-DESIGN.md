@@ -319,10 +319,12 @@ Restore:
 - Pilih file → validasi metadata/integritas → tampilkan ringkasan versi → autentikasi ulang → maintenance mode → restore.
 - File invalid/incompatible tidak boleh menimpa database aktif.
 
-Recovery:
-- Jelaskan bahwa key perangkat lama tidak ikut dipulihkan.
-- Buat key baru → input/scan otorisasi Root Key → verifikasi → restore/aktifkan otoritas → audit.
-- Tidak ada bypass Root authorization.
+Recovery & Cadangan Kunci:
+- Di Pengaturan Keamanan (bagian Kunci Identitas Administrator), tampilkan status apakah kunci sudah memiliki cadangan dan apakah kunci bersifat recoverable atau legacy.
+- Cadangkan Kunci: pilih lokasi simpan SAF → password cadangan + konfirmasi → reauth PIN → ekspor file `SBADM-KEY` terenkripsi. Jangan menampilkan private key atau menyimpan password.
+- Pulihkan Kunci: pilih file `SBADM-KEY` → masukkan password → validasi header/dekripsi/pair-match/fingerprint/key_id → reauth PIN → konfirmasi eksplisit jika mengganti key aktif → simpan terenkripsi lokal + audit.
+- Kunci legacy non-exportable tidak dapat dicadangkan ulang dan tidak dimigrasi diam-diam.
+- Recovery otoritas baru tanpa cadangan kunci lama tetap mengikuti alur Root Key authorization tanpa bypass.
 
 ## 5. Loading, Empty, Error, dan Confirmation
 

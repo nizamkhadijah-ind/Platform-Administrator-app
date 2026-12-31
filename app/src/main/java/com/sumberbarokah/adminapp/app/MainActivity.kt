@@ -227,6 +227,14 @@ class MainActivity : ComponentActivity() {
                                     onDismissExportedPublicKey = securityViewModel::dismissExportedPublicKey,
                                     onConfirmPendingKeyAction = securityViewModel::confirmPendingKeyAction,
                                     onDismissPendingKeyAction = securityViewModel::dismissPendingKeyAction,
+                                    onKeyBackupDestinationPicked = securityViewModel::onKeyBackupDestinationPicked,
+                                    onSubmitExportKeyBackup = securityViewModel::submitExportKeyBackup,
+                                    onDismissKeyBackupDialog = securityViewModel::dismissKeyBackupDialog,
+                                    onKeyRestoreSourcePicked = securityViewModel::onKeyRestoreSourcePicked,
+                                    onValidateKeyRestore = securityViewModel::submitValidateKeyRestore,
+                                    onToggleConfirmReplaceActiveKey = securityViewModel::toggleConfirmReplaceActiveKey,
+                                    onConfirmKeyRestore = securityViewModel::submitConfirmKeyRestore,
+                                    onDismissKeyRestoreDialog = securityViewModel::dismissKeyRestoreDialog,
                                 )
                             }
                         }

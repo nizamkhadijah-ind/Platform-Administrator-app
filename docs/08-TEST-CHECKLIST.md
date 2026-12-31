@@ -212,8 +212,11 @@
 - [ ] Schema/app version tidak kompatibel ditolak.
 - [ ] Database aktif tidak berubah saat validasi/restore gagal.
 - [ ] Restore valid berjalan dalam maintenance mode.
-- [ ] Backup tidak mengandung private key Keystore.
-- [ ] Perangkat baru membuat key baru.
+- [ ] Backup database (`SBADM-BKP`) tidak mengandung private key.
+- [ ] Signing key recoverable (`adm-<12 hex SPKI SHA-256>`) dapat dicadangkan ke file terenkripsi `SBADM-KEY` melalui SAF dan dipulihkan dengan identitas (`key_id` & fingerprint) identik.
+- [ ] Restore kunci menolak password salah, modifikasi 1 byte, key pair tidak cocok, dan fingerprint dimanipulasi tanpa mengubah key aktif.
+- [ ] Kunci legacy non-exportable tidak dihapus/dimigrasi diam-diam dan ditandai belum memiliki cadangan yang dapat dipulihkan.
+- [ ] Perangkat baru tanpa cadangan kunci lama membuat key baru.
 - [ ] Root authorization valid diperlukan untuk aktivasi otoritas baru.
 - [ ] Root authorization palsu/expired ditolak.
 - [ ] Pemilik mengonfirmasi perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional sebelum aktivasi perangkat baru.
@@ -238,7 +241,7 @@
 - [ ] Password, derived key, private key, dan plaintext backup tidak ditemukan di DB/log/backup output.
 
 #### TC-14B — Recovery Perangkat Baru dan Batas Offline
-- [ ] Perangkat baru membuat Administrator Signing Key baru di Android Keystore; private key lama tidak dianggap tersedia.
+- [ ] Jika tidak ada cadangan `SBADM-KEY` yang valid, perangkat baru membuat Administrator Signing Key recoverable baru; kunci legacy non-exportable lama tidak dianggap dapat diekspor.
 - [ ] Recovery ditolak jika Root public key tepercaya atau protokol authorization belum tersedia.
 - [ ] Root authorization dengan signature salah, device identity berbeda, fingerprint public key berbeda, expired, authorization ID duplikat, atau replay ditolak.
 - [ ] Pemilik mengonfirmasi perangkat lama tidak digunakan lagi dan telah dinonaktifkan secara operasional sebelum aktivasi perangkat baru.

@@ -131,11 +131,13 @@ Hierarki:
 - Administrator Signing Key: dibuat pada perangkat Admin App dan dilindungi Android Keystore.
 - Product Verification Public Key: dipakai aplikasi produk untuk verifikasi.
 
-Private key tidak pernah diekspor ke log, backup database, atau QR. Database hanya menyimpan key_id, metadata publik, status, fingerprint, dan sertifikat/otorisasi publik. Signing melalui SigningService; kegagalan key menghasilkan fail-closed.
+Private key tidak pernah disimpan plaintext di Room, DataStore, SharedPreferences, log, backup database (`SBADM-BKP`), atau QR. Database hanya menyimpan `key_id`, metadata publik, status, fingerprint, dan sertifikat/otorisasi publik. Private key Admin recoverable (ECDSA P-256, PKCS#8) disimpan terenkripsi lokal (AES-256-GCM) menggunakan kunci pembungkus lokal di Android Keystore (`RecoverableSigningKeyStore`). Identitas `key_id` diturunkan secara deterministik: `adm-` + 12 karakter pertama fingerprint SHA-256 lowercase dari byte X.509 SPKI.
 
-Recovery membuat key administrator baru dan Root Key mengotorisasinya. Restore database tidak memulihkan private key Android Keystore lama. Autentikasi ulang diperlukan sebelum verifikasi pembayaran, penerbitan lisensi, revoke, export backup, dan recovery.
+Private key hanya boleh keluar dari perangkat di dalam payload cadangan kunci terenkripsi dan terautentikasi (`SBADM-KEY`, Argon2id + AES-256-GCM) yang diekspor pemilik melalui SAF. Kunci legacy non-exportable (`admin_signing_*`) tetap dipertahankan tanpa penghapusan atau migrasi diam-diam dan ditandai belum memiliki cadangan yang dapat dipulihkan.
 
-**Belum dikunci:** algoritma signature, canonical serialization, format sertifikat Root-to-Administrator, encoding QR, dan detail rotasi. Harus kompatibel dengan kontrak POS aktual. Jangan mengunci format final secara sepihak.
+Pemulihan identitas Admin yang sama dilakukan dari file `SBADM-KEY` melalui validasi header/versi, dekripsi GCM/AAD, validasi PKCS#8 & SPKI, challenge sign/verify, pencocokan ulang fingerprint & `key_id`, reauth PIN, dan konfirmasi eksplisit sebelum mengganti key aktif. Pembuatan/rotasi key baru menghasilkan identitas baru; jika tidak ada cadangan kunci lama, recovery membuat key administrator baru dan tetap mengikuti alur Root authorization. Autentikasi ulang diperlukan sebelum verifikasi pembayaran, penerbitan lisensi, revoke, export backup, dan recovery.
+
+Untuk POS v2, signing menggunakan ECDSA P-256 / `SHA256withECDSA` (DER Base64URL tanpa padding) dan verifikasi SPKI tetap gagal tertutup bila key tidak tersedia atau tidak cocok. Format sertifikat Root-to-Administrator dan detail kontrak produk selain POS tetap pending.
 
 ## 10. QR Processing dan Idempotency
 
@@ -167,9 +169,9 @@ Request expired/replay, salah produk/tenant/device ditolak. Request yang sama ti
 
 MVP mendukung backup manual terenkripsi ke file yang dapat dipindahkan. Validasi format, versi schema, ukuran, integritas, dan kelengkapan sebelum restore. Restore berjalan dalam maintenance mode. Jangan menimpa database aktif sebelum backup lolos validasi.
 
-Private key Android Keystore tidak termasuk backup. Perangkat baru membuat Administrator Signing Key baru yang harus diotorisasi Root Key offline.
+Backup database (`SBADM-BKP`) tidak menyertakan private signing key. Untuk memindahkan/memulihkan identitas Administrator Signing Key yang sama antarinstalasi atau perangkat, gunakan fitur cadangan kunci terenkripsi terpisah (`SBADM-KEY`, Argon2id + AES-256-GCM) melalui SAF. Jika pemilik tidak memiliki cadangan kunci lama, perangkat baru membuat Administrator Signing Key recoverable baru (yang mewajibkan pembaruan pin public key pada POS dan/atau otorisasi Root Key offline sesuai protokol).
 
-Format backup harus versioned dan menggunakan authenticated encryption (misalnya AES-GCM) dengan kunci turunan password backup, salt, serta parameter KDF yang tersimpan di envelope. Password tidak disimpan. Parameter KDF dan format envelope harus ditetapkan dan diuji sebelum implementasi. Backup tidak boleh bergantung pada Keystore perangkat lama.
+Format kedua jenis backup harus versioned dan menggunakan authenticated encryption (AES-256-GCM) dengan kunci turunan password backup (Argon2id), salt, nonce acak, serta parameter KDF yang tersimpan di envelope. Password tidak disimpan. Backup tidak boleh bergantung pada Keystore perangkat lama.
 
 
 ## 12A. Keputusan Final Backup Envelope dan Recovery (T14)
@@ -201,8 +203,8 @@ Envelope binary harus memiliki magic tetap `SBADM-BKP`, format version, header l
 - File tidak valid tidak pernah menyentuh database aktif. Jangan menghapus rollback copy sampai database hasil restore berhasil dibuka dan diverifikasi.
 
 ### Recovery dan batas offline
-- Restore pada perangkat yang sama tidak memulihkan private key; key lama hanya tetap tersedia jika Keystore perangkat yang sama masih utuh.
-- Perangkat pengganti membuat Administrator Signing Key baru di Android Keystore. Aktivasi key baru mensyaratkan Root authorization yang diverifikasi terhadap Root public key tepercaya yang sudah diprovision.
+- Restore database (`SBADM-BKP`) pada perangkat yang sama tidak memulihkan private key; gunakan restore kunci terenkripsi (`SBADM-KEY`) untuk memulihkan identitas signing key recoverable yang sama (kunci legacy non-exportable hanya tetap tersedia jika Keystore perangkat yang sama masih utuh).
+- Jika tidak ada cadangan kunci lama, perangkat pengganti membuat Administrator Signing Key baru. Aktivasi key baru pada jalur recovery lintas otoritas mensyaratkan Root authorization yang diverifikasi terhadap Root public key tepercaya yang sudah diprovision.
 - Root authorization harus mengikat identitas perangkat baru, fingerprint public key, authorization ID unik, masa berlaku, dan proteksi replay. Format byte/certificate Root yang belum disepakati tetap pending; jangan mengarang implementasinya.
 - Sebelum perangkat baru diaktifkan, pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional (misalnya mengamankan/menghapus instalasi atau menyimpan perangkat agar tidak dapat dipakai).
 - Karena sistem offline, Admin App tidak dapat menjamin pencabutan teknis pada perangkat lama yang sedang terputus. Perangkat lama yang masih menyimpan key dan database dapat tetap memiliki kemampuan lokal sampai dinonaktifkan secara fisik/operasional atau menerima mekanisme pencabutan tepercaya. UI wajib menjelaskan batasan ini; jangan mengklaim jaminan single-active-admin secara teknis.

@@ -1,20 +1,25 @@
 package com.sumberbarokah.adminapp.core.security
 
+import com.sumberbarokah.adminapp.BuildConfig
+import com.sumberbarokah.adminapp.core.backup.BackupCrypto
 import com.sumberbarokah.adminapp.domain.repository.AdminSecurityStateRepository
 import com.sumberbarokah.adminapp.domain.repository.SigningKeyRepository
 import com.sumberbarokah.adminapp.domain.service.AuditService
 import com.sumberbarokah.adminapp.domain.service.TransactionRunner
 import com.sumberbarokah.adminapp.domain.usecase.security.BootstrapAdministratorUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ChangeAdministratorPinUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningKeyBackupUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ExportSigningPublicKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GenerateSigningKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.GetAdministratorSetupStateUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ManageSigningKeyLifecycleUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.ObserveSigningKeysUseCase
-import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.PinSecurityPolicy
 import com.sumberbarokah.adminapp.domain.usecase.security.RecordPosTrustedKeyAttestationUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.RestoreSigningKeyUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.UnlockAdministratorUseCase
+import com.sumberbarokah.adminapp.domain.usecase.security.ValidateSigningKeyBackupUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyReauthenticationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.VerifyRootAuthorizationUseCase
 import dagger.Binds
@@ -60,6 +65,12 @@ abstract class SecurityModule {
     abstract fun bindCatalogKeyProvider(
         impl: AssetEmbeddedCatalogKeyProvider,
     ): CatalogKeyProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindLocalKeyWrappingCipher(
+        impl: AndroidKeystoreKeyWrappingCipher,
+    ): LocalKeyWrappingCipher
 
     companion object {
         @Provides
@@ -193,6 +204,52 @@ abstract class SecurityModule {
             auditService: AuditService,
         ): ClearPosTrustedKeyAttestationUseCase = ClearPosTrustedKeyAttestationUseCase(
             attestationStore = attestationStore,
+            auditService = auditService,
+        )
+
+        @Provides
+        @Singleton
+        fun provideSigningKeyBackupCrypto(
+            backupCrypto: BackupCrypto,
+        ): SigningKeyBackupCrypto = SigningKeyBackupCrypto(backupCrypto = backupCrypto)
+
+        @Provides
+        fun provideExportSigningKeyBackupUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            recoverableKeyStore: RecoverableSigningKeyStore,
+            backupCrypto: BackupCrypto,
+            keyBackupCrypto: SigningKeyBackupCrypto,
+            auditService: AuditService,
+        ): ExportSigningKeyBackupUseCase = ExportSigningKeyBackupUseCase(
+            signingKeyRepository = signingKeyRepository,
+            recoverableKeyStore = recoverableKeyStore,
+            backupCrypto = backupCrypto,
+            keyBackupCrypto = keyBackupCrypto,
+            auditService = auditService,
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+
+        @Provides
+        fun provideValidateSigningKeyBackupUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            keyBackupCrypto: SigningKeyBackupCrypto,
+        ): ValidateSigningKeyBackupUseCase = ValidateSigningKeyBackupUseCase(
+            signingKeyRepository = signingKeyRepository,
+            keyBackupCrypto = keyBackupCrypto,
+        )
+
+        @Provides
+        fun provideRestoreSigningKeyUseCase(
+            signingKeyRepository: SigningKeyRepository,
+            securityStateRepository: AdminSecurityStateRepository,
+            recoverableKeyStore: RecoverableSigningKeyStore,
+            keyBackupCrypto: SigningKeyBackupCrypto,
+            auditService: AuditService,
+        ): RestoreSigningKeyUseCase = RestoreSigningKeyUseCase(
+            signingKeyRepository = signingKeyRepository,
+            securityStateRepository = securityStateRepository,
+            recoverableKeyStore = recoverableKeyStore,
+            keyBackupCrypto = keyBackupCrypto,
             auditService = auditService,
         )
     }
