@@ -169,7 +169,7 @@ class SecurityNavigationAndProvisioningRobolectricTest {
     @Test
     fun `security settings only displays verified badge when live ecdsa self test passes`() {
         val kp = generateEcP256KeyPair()
-        val fp = PosQrSignatureVerifier.sha256Hex(kp.public.encoded)
+        val fp = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256
         val keyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
         val attestation = PosTrustedKeyAttestation(
             keyId = keyId,
@@ -235,14 +235,23 @@ class SecurityNavigationAndProvisioningRobolectricTest {
         composeRule.onNodeWithTag("security_pos_trusted_key_status").performScrollTo()
         composeRule.onNode(
             hasAnyAncestor(hasTestTag("security_pos_trusted_key_status")) and
-                hasText(liveFailureMsg, substring = true),
+                hasText("Belum dihubungkan", substring = true),
             useUnmergedTree = true,
         ).assertIsDisplayed()
         composeRule.onNode(
             hasAnyAncestor(hasTestTag("security_pos_trusted_key_status")) and
-                hasText("Terverifikasi (self-test ECDSA P-256 lulus)", substring = true),
+                hasText("Terhubung dan sudah terverifikasi", substring = true),
             useUnmergedTree = true,
         ).assertDoesNotExist()
+
+        // Detail diagnostik tetap tersedia bagi pengembang di dalam "Informasi Teknis".
+        composeRule.onNodeWithTag("pos_trusted_key_tech_details_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_tech_details_content")) and
+                hasText(liveFailureMsg, substring = true),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("export_public_key_$keyId").performScrollTo().performClick()
         assertEquals(keyId, exportedKeyId)
@@ -259,9 +268,124 @@ class SecurityNavigationAndProvisioningRobolectricTest {
         composeRule.onNodeWithTag("security_pos_trusted_key_status").performScrollTo()
         composeRule.onNode(
             hasAnyAncestor(hasTestTag("security_pos_trusted_key_status")) and
-                hasText("Terverifikasi (self-test ECDSA P-256 lulus)", substring = true),
+                hasText("Terhubung dan sudah terverifikasi", substring = true),
             useUnmergedTree = true,
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `security settings blocks verification and explains mismatch when active key differs from pos release`() {
+        val kp = generateEcP256KeyPair()
+        val spki = Base64.getEncoder().encodeToString(kp.public.encoded)
+        val activeKeyId = "adm-24b11222fbd7"
+        val activeFp = "a".repeat(64)
+        val retiredKeyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
+        val retiredFp = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256
+        val activeKey = SigningKey(
+            id = "sk-active",
+            keyId = activeKeyId,
+            keyRole = SigningKeyRole.ADMIN_SIGNING,
+            algorithm = PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM,
+            publicKeyPem = null,
+            publicKeyFingerprint = activeFp,
+            keystoreAlias = "admin_signing_$activeKeyId",
+            status = SigningKeyStatus.ACTIVE,
+            validFrom = nowMs,
+            validUntil = null,
+            rootCertificate = null,
+            createdAt = nowMs,
+            updatedAt = nowMs,
+        )
+        val retiredKey = SigningKey(
+            id = "sk-retired",
+            keyId = retiredKeyId,
+            keyRole = SigningKeyRole.ADMIN_SIGNING,
+            algorithm = PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM,
+            publicKeyPem = null,
+            publicKeyFingerprint = retiredFp,
+            keystoreAlias = "admin_signing_$retiredKeyId",
+            status = SigningKeyStatus.RETIRED,
+            validFrom = nowMs - 10_000L,
+            validUntil = nowMs - 1_000L,
+            rootCertificate = null,
+            createdAt = nowMs - 10_000L,
+            updatedAt = nowMs - 1_000L,
+        )
+
+        composeRule.setContent {
+            AdminAppTheme {
+                SecuritySettingsScreen(
+                    uiState = SecurityUiState(
+                        sessionState = AdminSessionState.Unlocked(unlockedAtEpochMs = nowMs),
+                        activeSigningKeyId = activeKeyId,
+                        deviceStatus = AdministratorDeviceStatus.ACTIVE,
+                        signingKeys = listOf(retiredKey, activeKey),
+                    ),
+                    onNavigateBack = {},
+                    onLockApp = {},
+                    onChangePin = { _, _, _ -> },
+                    onRequestGenerateNewKey = {},
+                    onRequestKeyAction = { _, _ -> },
+                    onRequestVerifyPosTrustedKey = { _, _, _ -> },
+                    onRequestClearPosTrustedKey = {},
+                    onExportPublicKey = {},
+                    onDismissExportedPublicKey = {},
+                    onConfirmPendingKeyAction = { _, _ -> },
+                    onDismissPendingKeyAction = {},
+                    onRecheckPosTrustedKey = {},
+                )
+            }
+        }
+
+        // Tidak boleh menampilkan istilah "fail-closed" kepada pengguna.
+        composeRule.onNode(hasText("fail-closed", substring = true, ignoreCase = true)).assertDoesNotExist()
+
+        // Kunci aktif dan lama dibedakan dengan bahasa pengguna, kunci RETIRED tidak punya tombol Aktifkan.
+        composeRule.onNode(hasText("Kunci Aktif", substring = true)).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("Kunci Lama", substring = true)).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("signing_key_row_$retiredKeyId")) and
+                hasText("Tidak digunakan lagi", substring = true),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activate_key_$retiredKeyId").assertDoesNotExist()
+
+        // Peringatan ketidakcocokan kunci dan petunjuk rebuild POS tampil jelas.
+        composeRule.onNodeWithTag("security_pos_trusted_key_status").performScrollTo()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("security_pos_trusted_key_status")) and
+                hasText("Belum dapat dihubungkan. POS Parfum masih menggunakan kunci Administrator lama", substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("security_pos_trusted_key_status")) and
+                hasText("Perlu pembaruan kunci pada POS Parfum dan pembuatan ulang APK POS", substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+
+        // Bahkan setelah muat data POS dan isi kunci publik, tombol verifikasi tetap nonaktif.
+        composeRule.onNodeWithTag("pos_trusted_key_fill_pin_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextInput(spki)
+        composeRule.onNodeWithTag("pos_trusted_key_verify_button").performScrollTo().assertIsNotEnabled()
+
+        // Informasi Teknis tetap menyediakan ID, fingerprint, algoritma, dan format SPKI.
+        composeRule.onNodeWithTag("pos_trusted_key_tech_details_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_tech_details_content")) and
+                hasText(retiredFp, substring = true) and
+                !hasTestTag("pos_trusted_key_fingerprint_input"),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("pos_trusted_key_tech_details_content")) and
+                hasText("X.509 SPKI", substring = true),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
+        // ID kunci aktif tidak boleh terisi otomatis ke input ID kunci POS.
+        composeRule.onNode(
+            hasTestTag("pos_trusted_key_id_input") and hasText(activeKeyId, substring = true),
+        ).assertDoesNotExist()
     }
 
     @Test
