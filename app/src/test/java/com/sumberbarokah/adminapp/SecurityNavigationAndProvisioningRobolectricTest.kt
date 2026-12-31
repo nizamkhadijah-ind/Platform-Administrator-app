@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.sumberbarokah.adminapp.app.di.AppFoundationInfo
 import com.sumberbarokah.adminapp.app.navigation.AppDestination
@@ -47,6 +50,7 @@ import com.sumberbarokah.adminapp.domain.service.AuditService
 import com.sumberbarokah.adminapp.domain.service.AuditedTransactionResult
 import com.sumberbarokah.adminapp.domain.usecase.security.ClearPosTrustedKeyAttestationUseCase
 import com.sumberbarokah.adminapp.domain.usecase.security.RecordPosTrustedKeyAttestationUseCase
+import com.sumberbarokah.adminapp.feature.security.PendingKeyAction
 import com.sumberbarokah.adminapp.feature.security.SecuritySettingsScreen
 import com.sumberbarokah.adminapp.feature.security.SecurityUiState
 import kotlinx.coroutines.flow.Flow
@@ -347,6 +351,71 @@ class SecurityNavigationAndProvisioningRobolectricTest {
                 (gate2.verifyTrustedForPos(activeKey) as DomainResult.Failure).error.code,
             )
         }
+
+    @Test
+    fun `pos trusted key form prefills only pinned metadata requires explicit consent and shows reauth summary`() {
+        val kp = generateEcP256KeyPair()
+        val spki = Base64.getEncoder().encodeToString(kp.public.encoded)
+        val pinnedKeyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
+        val pinnedFp = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256
+        var submittedTriple: Triple<String, String, String>? = null
+        var uiState by mutableStateOf(
+            SecurityUiState(
+                sessionState = AdminSessionState.Unlocked(unlockedAtEpochMs = nowMs),
+                activeSigningKeyId = pinnedKeyId,
+                deviceStatus = AdministratorDeviceStatus.ACTIVE,
+            ),
+        )
+
+        composeRule.setContent {
+            AdminAppTheme {
+                SecuritySettingsScreen(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onLockApp = {},
+                    onChangePin = { _, _, _ -> },
+                    onRequestGenerateNewKey = {},
+                    onRequestKeyAction = { _, _ -> },
+                    onRequestVerifyPosTrustedKey = { keyId, pub, fp ->
+                        submittedTriple = Triple(keyId, pub, fp)
+                        uiState = uiState.copy(
+                            pendingKeyAction = PendingKeyAction.VerifyPosTrustedKey(keyId, pub, fp),
+                        )
+                    },
+                    onRequestClearPosTrustedKey = {},
+                    onExportPublicKey = {},
+                    onDismissExportedPublicKey = {},
+                    onConfirmPendingKeyAction = { _, _ -> },
+                    onDismissPendingKeyAction = { uiState = uiState.copy(pendingKeyAction = null) },
+                    onRecheckPosTrustedKey = {},
+                )
+            }
+        }
+
+        // Prefill hanya mengisi key_id dan fingerprint metadata POS Release, TIDAK mengarang SPKI.
+        composeRule.onNodeWithTag("pos_trusted_key_fill_pin_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pos_trusted_key_verify_button").performScrollTo().assertIsNotEnabled()
+
+        // Isi SPKI asli: tombol tetap nonaktif sebelum operator mencentang persetujuan eksplisit.
+        composeRule.onNodeWithTag("pos_trusted_key_spki_input").performScrollTo().performTextInput(spki)
+        composeRule.onNodeWithTag("pos_trusted_key_verify_button").performScrollTo().assertIsNotEnabled()
+
+        // Setelah persetujuan dicentang, tombol aktif dan membuka dialog reauth dengan ringkasan data.
+        composeRule.onNodeWithTag("pos_trusted_key_consent_checkbox").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pos_trusted_key_verify_button").performScrollTo().assertIsEnabled().performClick()
+
+        composeRule.waitForIdle()
+        assertEquals(Triple(pinnedKeyId, spki, pinnedFp), submittedTriple)
+        composeRule.onNodeWithTag("reauth_pos_key_summary").assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("reauth_pos_key_summary")) and hasText(pinnedKeyId, substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasAnyAncestor(hasTestTag("reauth_pos_key_summary")) and hasText(pinnedFp, substring = true),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+    }
 
     private fun generateEcP256KeyPair(): KeyPair {
         val gen = KeyPairGenerator.getInstance("EC")

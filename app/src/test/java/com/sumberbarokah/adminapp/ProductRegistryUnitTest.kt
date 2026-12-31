@@ -435,6 +435,36 @@ class ProductRegistryUnitTest {
         assertEquals(DomainErrorCode.ADAPTER_UNAVAILABLE, blockedLaundry.errorOrNull()?.code)
     }
 
+    @Test
+    fun getProductDetail_exposesPosPrerequisitesOnlyForPosParfum_andReportsMultipleBlockers() = runBlocking {
+        val env = TestProductEnv()
+        val combinedBlocker = "• Public key Admin belum diverifikasi.\n• Versi kontrak masih PENDING_VERIFICATION."
+        val getDetailWithPrereq = GetProductDetailUseCase(
+            productRepository = env.productRepo,
+            validateProductForQrUseCase = env.validateForQr,
+            posPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator {
+                PosActivationPrerequisites(
+                    contractVerified = false,
+                    adapterRegisteredAndEnabled = true,
+                    activeSigningKeyAvailable = true,
+                    trustedKeyVerifiedForPos = false,
+                    blockerDetail = combinedBlocker,
+                )
+            },
+        )
+
+        val posDetail = getDetailWithPrereq(PlatformProductIds.POS_PARFUM).getOrNull()!!
+        assertNotNull(posDetail.posPrerequisites)
+        assertFalse(posDetail.posPrerequisites!!.allSatisfied)
+        assertEquals(combinedBlocker, posDetail.posPrerequisites!!.blockerDetail)
+        assertEquals(ProductStatus.ACTIVE, posDetail.product.status)
+        assertEquals(IntegrationStatus.DISABLED_PENDING_CONTRACT, posDetail.product.integrationStatus)
+
+        val laundryDetail = getDetailWithPrereq(PlatformProductIds.LAUNDRY_MANAGEMENT).getOrNull()!!
+        assertNull(laundryDetail.posPrerequisites)
+        assertEquals(IntegrationStatus.DISABLED_PENDING_CONTRACT, laundryDetail.product.integrationStatus)
+    }
+
     private class TestProductEnv {
         var nowMs: Long = 1_700_000_000_000L
         private var idSeq = 0

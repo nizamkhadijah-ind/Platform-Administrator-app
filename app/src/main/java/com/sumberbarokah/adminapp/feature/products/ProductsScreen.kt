@@ -182,9 +182,12 @@ fun ProductsScreen(
                         isLoading = uiState.isDetailLoading,
                         errorMessage = uiState.detailError,
                         onRetry = viewModel::refreshSelectedDetail,
-                        onEditClick = viewModel::openEditForm,
+                        onEditClick = { viewModel.openEditForm() },
                         onToggleStatusClick = viewModel::requestStatusChange,
                         onDeleteClick = viewModel::requestDeleteProduct,
+                        onActivatePosIntegrationClick = {
+                            viewModel.openEditForm(presetIntegrationStatus = com.sumberbarokah.adminapp.domain.model.IntegrationStatus.ENABLED)
+                        },
                         modifier = Modifier
                             .weight(0.55f)
                             .fillMaxHeight(),
@@ -196,9 +199,12 @@ fun ProductsScreen(
                     isLoading = uiState.isDetailLoading,
                     errorMessage = uiState.detailError,
                     onRetry = viewModel::refreshSelectedDetail,
-                    onEditClick = viewModel::openEditForm,
+                    onEditClick = { viewModel.openEditForm() },
                     onToggleStatusClick = viewModel::requestStatusChange,
                     onDeleteClick = viewModel::requestDeleteProduct,
+                    onActivatePosIntegrationClick = {
+                        viewModel.openEditForm(presetIntegrationStatus = com.sumberbarokah.adminapp.domain.model.IntegrationStatus.ENABLED)
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),

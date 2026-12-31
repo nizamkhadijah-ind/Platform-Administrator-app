@@ -23,6 +23,7 @@ data class ProductDetail(
     val canEditProductId: Boolean,
     val canDeleteProduct: Boolean,
     val qrIssuanceError: DomainError?,
+    val posPrerequisites: PosActivationPrerequisites? = null,
 )
 
 data class CreateProductRequest(
@@ -59,6 +60,7 @@ class ObserveProductsUseCase(
 class GetProductDetailUseCase(
     private val productRepository: ProductRepository,
     private val validateProductForQrUseCase: ValidateProductForQrUseCase = ValidateProductForQrUseCase(),
+    private val posPrerequisiteEvaluator: PosActivationPrerequisiteEvaluator? = null,
 ) {
     suspend operator fun invoke(productId: String): DomainResult<ProductDetail> {
         val product = when (val res = productRepository.getByProductId(productId.trim())) {
@@ -75,6 +77,11 @@ class GetProductDetailUseCase(
 
         val qrCheck = validateProductForQrUseCase(product)
         val qrError = (qrCheck as? DomainResult.Failure)?.error
+        val posPrerequisites = if (product.productId == PlatformProductIds.POS_PARFUM) {
+            posPrerequisiteEvaluator?.evaluate(product)
+        } else {
+            null
+        }
 
         return DomainResult.Success(
             ProductDetail(
@@ -85,6 +92,7 @@ class GetProductDetailUseCase(
                 canDeleteProduct = !counts.hasRelatedHistory &&
                     product.productId !in ProductRegistryPolicy.CORE_SEEDED_PRODUCT_IDS,
                 qrIssuanceError = qrError,
+                posPrerequisites = posPrerequisites,
             ),
         )
     }

@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -31,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -584,9 +587,12 @@ private fun PosTrustedKeyProvisioningCard(
     val keyMatchesActive = attestation != null && activeKeyId != null && attestation.keyId == activeKeyId
     val isLiveVerified = attestation != null && keyMatchesActive && uiState.posTrustedKeyLiveVerified
 
-    var posKeyId by remember(activeKeyId) { mutableStateOf(attestation?.keyId ?: activeKeyId.orEmpty()) }
+    var posKeyId by remember(activeKeyId, attestation?.keyId) {
+        mutableStateOf(attestation?.keyId ?: activeKeyId.orEmpty())
+    }
     var posPublicKey by remember { mutableStateOf("") }
     var posFingerprint by remember { mutableStateOf("") }
+    var hasConsent by remember { mutableStateOf(false) }
 
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -679,10 +685,33 @@ private fun PosTrustedKeyProvisioningCard(
                     }
                 }
             }
+            OutlinedButton(
+                onClick = {
+                    posKeyId = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID
+                    posFingerprint = PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256
+                    hasConsent = false
+                },
+                enabled = !uiState.isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("pos_trusted_key_fill_pin_button"),
+            ) {
+                Text(stringResource(id = R.string.security_pos_trusted_key_fill_pin_button))
+            }
+            Text(
+                text = stringResource(id = R.string.security_pos_trusted_key_fill_pin_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = posKeyId,
-                onValueChange = { posKeyId = it },
-                label = { Text("key_id yang tertanam di POS") },
+                onValueChange = {
+                    posKeyId = it
+                    hasConsent = false
+                },
+                label = { Text("key_id Admin yang tertanam di POS") },
+                supportingText = { Text(stringResource(id = R.string.security_pos_trusted_key_device_distinction)) },
                 singleLine = true,
                 enabled = !uiState.isSubmitting,
                 modifier = Modifier
@@ -691,8 +720,11 @@ private fun PosTrustedKeyProvisioningCard(
             )
             OutlinedTextField(
                 value = posPublicKey,
-                onValueChange = { posPublicKey = it },
-                label = { Text("Public Key POS (X.509 SPKI PEM / Base64)") },
+                onValueChange = {
+                    posPublicKey = it
+                    hasConsent = false
+                },
+                label = { Text("Public Key Admin di POS (X.509 SPKI PEM / Base64)") },
                 minLines = 2,
                 maxLines = 4,
                 enabled = !uiState.isSubmitting,
@@ -702,20 +734,44 @@ private fun PosTrustedKeyProvisioningCard(
             )
             OutlinedTextField(
                 value = posFingerprint,
-                onValueChange = { posFingerprint = it },
-                label = { Text("Fingerprint SHA-256 (64 hex)") },
+                onValueChange = {
+                    posFingerprint = it
+                    hasConsent = false
+                },
+                label = { Text("Fingerprint SHA-256 Public Key Admin (64 hex)") },
                 singleLine = true,
                 enabled = !uiState.isSubmitting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("pos_trusted_key_fingerprint_input"),
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = !uiState.isSubmitting) { hasConsent = !hasConsent }
+                    .testTag("pos_trusted_key_consent_checkbox"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Checkbox(
+                    checked = hasConsent,
+                    onCheckedChange = null,
+                    enabled = !uiState.isSubmitting,
+                )
+                Text(
+                    text = stringResource(id = R.string.security_pos_trusted_key_consent_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Button(
                 onClick = { onVerify(posKeyId, posPublicKey, posFingerprint) },
                 enabled = !uiState.isSubmitting &&
                     posKeyId.isNotBlank() &&
                     posPublicKey.isNotBlank() &&
-                    posFingerprint.isNotBlank(),
+                    posFingerprint.isNotBlank() &&
+                    hasConsent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -900,7 +956,50 @@ private fun KeyActionReauthDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(id = titleRes)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (pendingAction is PendingKeyAction.VerifyPosTrustedKey) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = AdminInfoContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reauth_pos_key_summary"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.security_reauth_verify_pos_key_detail_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AdminInfo,
+                            )
+                            Text(
+                                text = "key_id: ${pendingAction.posKeyId.trim()}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Algoritma: ${PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM} (${PosTrustedKeyProvisioningContract.REQUIRED_CURVE_LABEL}) • Format: ${PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Fingerprint SHA-256: ${pendingAction.posFingerprintSha256.trim().lowercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.security_pos_trusted_key_device_distinction),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = stringResource(id = R.string.security_reauth_prompt),
                     style = MaterialTheme.typography.bodySmall,

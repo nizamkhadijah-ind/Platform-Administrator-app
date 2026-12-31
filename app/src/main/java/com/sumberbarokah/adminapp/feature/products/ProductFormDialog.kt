@@ -189,6 +189,8 @@ fun ProductFormDialog(
                         Text(
                             text = when {
                                 isLaundryLocked -> stringResource(id = R.string.product_laundry_integration_locked_note)
+                                isPosProduct && formState.integrationStatus == IntegrationStatus.ENABLED ->
+                                    stringResource(id = R.string.product_pos_form_enabled_check_note)
                                 isPosProduct -> stringResource(id = R.string.product_pos_qr_pending_body)
                                 else -> stringResource(id = R.string.product_integration_disabled_note)
                             },

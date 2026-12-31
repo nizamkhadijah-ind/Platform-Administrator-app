@@ -156,7 +156,7 @@ class ProductsViewModel @Inject constructor(
         }
     }
 
-    fun openEditForm() {
+    fun openEditForm(presetIntegrationStatus: IntegrationStatus? = null) {
         val detail = _uiState.value.selectedDetail ?: return
         val product = detail.product
         _uiState.update {
@@ -174,7 +174,7 @@ class ProductsViewModel @Inject constructor(
                     androidNamespace = product.androidNamespace.orEmpty(),
                     currentContractVersion = product.currentContractVersion,
                     adapterKey = product.adapterKey,
-                    integrationStatus = product.integrationStatus,
+                    integrationStatus = presetIntegrationStatus ?: product.integrationStatus,
                     metadataJson = product.metadataJson,
                 ),
             )

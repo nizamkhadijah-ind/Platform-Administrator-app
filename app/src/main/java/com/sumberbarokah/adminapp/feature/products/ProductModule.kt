@@ -51,9 +51,11 @@ object ProductModule {
     fun provideGetProductDetailUseCase(
         productRepository: ProductRepository,
         validateProductForQrUseCase: ValidateProductForQrUseCase,
+        posActivationPrerequisiteEvaluator: PosActivationPrerequisiteEvaluator,
     ): GetProductDetailUseCase = GetProductDetailUseCase(
         productRepository = productRepository,
         validateProductForQrUseCase = validateProductForQrUseCase,
+        posPrerequisiteEvaluator = posActivationPrerequisiteEvaluator,
     )
 
     @Provides
@@ -93,14 +95,21 @@ object ProductModule {
         }
         val trustedKeyOk = trustedGateResult is DomainResult.Success
         val contractStatus = posReleaseContractVerifier.verify(product = product, activeSigningKey = activeKey)
-        val blocker = when {
-            !adapterMatches -> "adapter_key (${product.adapterKey}) atau status adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif mendukung POS_V2."
-            !activeKeyAvailable -> "Signing key aktif Administrator belum tersedia di Android Keystore."
-            trustedGateResult is DomainResult.Failure -> trustedGateResult.error.message
-            !contractStatus.verified -> contractStatus.blockerReason
-                ?: "Kontrak QR RELEASE POS v2 gagal diverifikasi."
-            else -> null
+        val blockers = buildList {
+            if (!adapterMatches) {
+                add("adapter_key (${product.adapterKey}) atau status adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif mendukung POS_V2.")
+            }
+            if (!activeKeyAvailable) {
+                add("Signing key aktif Administrator belum tersedia di Android Keystore.")
+            }
+            if (trustedGateResult is DomainResult.Failure) {
+                add(trustedGateResult.error.message)
+            }
+            if (!contractStatus.verified) {
+                add(contractStatus.blockerReason ?: "Kontrak QR RELEASE POS v2 gagal diverifikasi.")
+            }
         }
+        val blocker = blockers.takeIf { it.isNotEmpty() }?.joinToString(separator = "\n• ", prefix = "• ")
         PosActivationPrerequisites(
             contractVerified = contractStatus.verified,
             adapterRegisteredAndEnabled = adapterMatches,

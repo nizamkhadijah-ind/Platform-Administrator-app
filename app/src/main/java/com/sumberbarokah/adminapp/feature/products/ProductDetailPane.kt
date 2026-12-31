@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material.icons.outlined.PlayCircleOutline
@@ -43,12 +45,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.R
+import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccess
+import com.sumberbarokah.adminapp.core.ui.theme.AdminSuccessContainer
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarning
 import com.sumberbarokah.adminapp.core.ui.theme.AdminWarningContainer
 import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
 import com.sumberbarokah.adminapp.domain.model.Product
 import com.sumberbarokah.adminapp.domain.model.ProductStatus
+import com.sumberbarokah.adminapp.domain.usecase.product.PosActivationPrerequisites
 import com.sumberbarokah.adminapp.domain.usecase.product.ProductDetail
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,6 +66,7 @@ fun ProductDetailPane(
     onEditClick: () -> Unit,
     onToggleStatusClick: (Product, ProductStatus) -> Unit,
     onDeleteClick: (Product) -> Unit,
+    onActivatePosIntegrationClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -219,8 +225,18 @@ fun ProductDetailPane(
                     }
                 }
 
+                // Prasyarat aktivasi integrasi POS v2 (live check terpisah dari status produk ACTIVE).
+                val posPrereq = detail.posPrerequisites
+                if (isPos && posPrereq != null) {
+                    PosPrerequisitesCard(
+                        prerequisites = posPrereq,
+                        integrationEnabled = product.integrationStatus == IntegrationStatus.ENABLED,
+                        onActivateClick = onActivatePosIntegrationClick,
+                    )
+                }
+
                 // Peringatan eksplisit kesiapan QR (tanpa tombol penerbitan QR).
-                if (isLaundry || (isPos && product.integrationStatus != IntegrationStatus.ENABLED) || detail.qrIssuanceError != null) {
+                if (isLaundry || (isPos && product.integrationStatus != IntegrationStatus.ENABLED && posPrereq == null) || detail.qrIssuanceError != null) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = AdminWarningContainer,
@@ -393,6 +409,112 @@ fun ProductDetailPane(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PosPrerequisitesCard(
+    prerequisites: PosActivationPrerequisites,
+    integrationEnabled: Boolean,
+    onActivateClick: (() -> Unit)?,
+) {
+    val allPassed = prerequisites.allSatisfied
+    val bgColor = if (allPassed) AdminSuccessContainer else AdminWarningContainer
+    val accentColor = if (allPassed) AdminSuccess else AdminWarning
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = bgColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("product_pos_prerequisites_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = if (allPassed) {
+                    stringResource(id = R.string.product_pos_prereq_ready_title)
+                } else {
+                    stringResource(id = R.string.product_pos_prereq_section_title)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = accentColor,
+            )
+            Text(
+                text = if (allPassed) {
+                    stringResource(id = R.string.product_pos_prereq_ready_body)
+                } else {
+                    stringResource(id = R.string.product_pos_prereq_blocked_body)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            PrerequisiteCheckRow(
+                label = "Adapter pos_parfum aktif (mendukung POS_V2)",
+                passed = prerequisites.adapterRegisteredAndEnabled,
+            )
+            PrerequisiteCheckRow(
+                label = "Signing key aktif Administrator tersedia di Keystore",
+                passed = prerequisites.activeSigningKeyAvailable,
+            )
+            PrerequisiteCheckRow(
+                label = "Public Key Admin tertanam di POS terverifikasi (self-test)",
+                passed = prerequisites.trustedKeyVerifiedForPos,
+            )
+            PrerequisiteCheckRow(
+                label = "Kontrak QR RELEASE POS v2 (POSQR-V2) terverifikasi",
+                passed = prerequisites.contractVerified,
+            )
+            val blocker = prerequisites.blockerDetail
+            if (!allPassed && !blocker.isNullOrBlank()) {
+                Text(
+                    text = blocker,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .testTag("product_pos_prerequisites_blockers"),
+                )
+            }
+            if (allPassed && !integrationEnabled && onActivateClick != null) {
+                Button(
+                    onClick = onActivateClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("product_pos_enable_integration_button"),
+                ) {
+                    Text(stringResource(id = R.string.product_pos_action_enable_integration))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrerequisiteCheckRow(
+    label: String,
+    passed: Boolean,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (passed) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+            contentDescription = if (passed) "Lulus" else "Belum lulus",
+            tint = if (passed) AdminSuccess else AdminWarning,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
