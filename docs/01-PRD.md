@@ -297,19 +297,21 @@ Fungsi:
 - Validasi integritas dan versi schema.
 - Recovery perangkat administrator.
 
-Model recovery administrator:
-1. Root Signing Key disimpan offline dan terpisah dari perangkat.
-2. Perangkat pengganti membuat Administrator Signing Key baru.
-3. Root Key mengotorisasi key baru melalui sertifikat/otorisasi yang ditandatangani.
-4. Database dan histori dipulihkan dari backup terenkripsi.
-5. Restore data tidak memulihkan private key Android Keystore lama.
-6. Aktivasi otoritas baru harus divalidasi dan dicatat pada audit.
+Model pemulihan identitas Administrator:
+1. Backup database `SBADM-BKP` memulihkan data dan histori, tetapi tidak memuat private signing key.
+2. Untuk kunci recoverable, pemilik membuat file cadangan terpisah `SBADM-KEY` yang terenkripsi dan terautentikasi.
+3. Pada perangkat pengganti, `SBADM-KEY` yang valid memulihkan pasangan kunci yang sama; `key_id`, public key, dan fingerprint harus tetap identik. Pemulihan ini tidak membuat identitas baru.
+4. Kunci legacy non-exportable yang hanya berada di Android Keystore tidak dapat dipindahkan melalui `SBADM-BKP` atau `SBADM-KEY`.
+5. Jika tidak ada cadangan `SBADM-KEY` yang valid, perangkat pengganti membuat Administrator Signing Key recoverable baru. Aktivasi otoritas baru wajib mendapat Root authorization yang sah.
+6. Root authorization lintas perangkat tetap [TERHALANG] sampai Root public key tepercaya dan format/protokol otorisasi resmi tersedia; tidak boleh ada aktivasi melalui bypass.
+7. Aktivasi dan perubahan otoritas harus divalidasi serta dicatat pada audit.
 
 Aturan:
-- Jangan menganggap menyalin database memulihkan key Android Keystore.
-- Backup harus terenkripsi dan memiliki pemeriksaan integritas.
+- Jangan menganggap menyalin database memulihkan private key.
+- Jangan mengklaim kunci legacy non-exportable dapat dipulihkan dari backup.
+- Backup database dan cadangan signing key adalah dua artefak berbeda.
 - Backup rusak, tidak lengkap, atau tidak kompatibel ditolak.
-- Recovery tidak boleh membuat dua perangkat administrator aktif tanpa prosedur otorisasi.
+- Recovery identitas baru tidak boleh melewati Root authorization.
 - Root Key tidak digunakan untuk signing lisensi harian.
 
 ## 9. Model Keamanan dan Kunci
