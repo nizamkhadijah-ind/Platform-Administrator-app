@@ -451,3 +451,22 @@ Seluruh kolom yang digunakan harus memakai ejaan dan tipe persis dari schema. AP
 - Wrong device, replay, pairing mismatch, tampering, expiry, signature invalid, dan key/fingerprint/hash/version mismatch ditolak fail-closed.
 - Retry request yang sama mengembalikan canonical response/signature tersimpan yang sama; tidak menggandakan durasi langganan atau sequence. Laundry tetap DISABLED_PENDING_CONTRACT.
 - Build, unit, dan interoperability tests kedua aplikasi lulus. E2E fisik belum dinyatakan lulus sebelum uji dua perangkat.
+
+
+#### T06-A — Pemulihan Tenant CLOSED
+**Prasyarat:** T06 lulus; T03 Audit Ledger dan T04 PIN re-authentication aktif; skema audit dan kontrak pada dokumen 03/05 tersedia. Tidak membangun ulang Tenant Registry.
+**Target file:**
+- `domain/usecase/tenant/TenantRegistryUseCases.kt` atau use case khusus tenant yang sudah ada
+- `domain/model/DomainEnums.kt` dan model error bila perlu untuk `TENANT_CLOSED`
+- `feature/tenants/*` (ViewModel, detail tenant, dialog pemulihan)
+- repository/DAO tenant hanya jika query/update yang diperlukan belum tersedia
+- string resource Indonesia dan unit/UI tests tenant
+**Acceptance Criteria:**
+- Tenant CLOSED ditolak oleh QR inspect dan proses QR binding dengan error `TENANT_CLOSED`; tidak ada mutasi otomatis.
+- Admin dapat menjalankan aksi khusus Buka Kembali Tenant dengan alasan wajib dan PIN re-auth.
+- Hanya transisi CLOSED -> ACTIVE yang diperbolehkan melalui use case khusus; guard ChangeTenantStatus umum tetap berlaku.
+- tenant_id, centralBusinessId, product_id, customer_model, dan identitas tenant tidak berubah.
+- Status update dan audit `TENANT_REOPENED` atomik; kegagalan audit membatalkan perubahan; histori CLOSED tetap tersedia.
+- Daftar, detail, filter, dan laporan menampilkan CLOSED sebagai `Ditutup`.
+- Setelah dibuka, QR dapat mendaftarkan perangkat baru sebagai PENDING hanya jika validasi binding, kunci, lisensi, entitlement, dan kuota lolos.
+**Tes:** TC-06A.
