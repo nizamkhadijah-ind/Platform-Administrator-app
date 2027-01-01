@@ -447,3 +447,14 @@ Buka Device Registry → Pilih perangkat berstatus `REJECTED` → Pilih aksi Hap
 - Model Root Key dan Administrator Signing Key ditetapkan.
 - User flow, batas MVP, backlog V2, dan risiko terdokumentasi.
 - Semua keputusan teknis yang belum final ditandai [PENDING].
+
+
+## 8.2-A Pemulihan Tenant CLOSED [ADMIN-DECISION]
+
+- Tenant berstatus `CLOSED` dapat dibuka kembali hanya melalui tindakan khusus Admin pada detail Tenant Registry; bukan melalui QR Request dan bukan melalui perubahan status umum.
+- Pemulihan wajib meminta autentikasi ulang PIN dan alasan yang tidak kosong.
+- Pemulihan hanya mengubah status tenant `CLOSED` menjadi `ACTIVE`; `tenant_id`, `centralBusinessId`, `product_id`, `customer_model`, dan identitas tenant tidak boleh berubah.
+- Riwayat penutupan tidak dihapus. Catat perubahan status sebelum/sesudah sebagai audit event `TENANT_REOPENED` dengan alasan dan aktor Admin.
+- QR Request untuk tenant CLOSED harus ditolak dengan status/error yang jelas sampai Admin menyelesaikan pemulihan secara eksplisit. QR tidak boleh membuka tenant otomatis.
+- Setelah tenant ACTIVE, pendaftaran perangkat baru tetap melewati seluruh validasi binding, identitas kunci, lisensi/langganan, entitlement, dan kuota; pembukaan tenant bukan pemberian otorisasi perangkat.
+- Tenant CLOSED tetap tampil sebagai label UI/laporan `Ditutup`.
