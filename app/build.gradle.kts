@@ -31,12 +31,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val localDebugKeystore = file("${rootDir}/debug.keystore")
+
     signingConfigs {
-        create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (localDebugKeystore.exists()) {
+            create("debugConfig") {
+                storeFile = localDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
         create("release") {
             val keystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_FILE")
@@ -61,7 +65,9 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            if (localDebugKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("debugConfig")
+            }
             isMinifyEnabled = false
         }
         release {
