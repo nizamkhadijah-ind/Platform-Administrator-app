@@ -383,3 +383,21 @@ Dialog konfirmasi untuk aksi irreversibel harus menyebut nama tenant/perangkat, 
 - Alur pembayaran, signing, revoke, backup, dan recovery memiliki konfirmasi aman.
 - Loading, empty, error, dan offline state ditentukan.
 - Layout ponsel/tablet dan aksesibilitas diperhitungkan.
+
+
+## 4.4-A Pemulihan Tenant Ditutup
+
+Pada halaman Detail Tenant, jika status `CLOSED`, tampilkan status **Ditutup** dan aksi khusus **Buka Kembali Tenant**.
+
+Dialog konfirmasi:
+- Jelaskan bahwa tenant akan berubah menjadi Aktif dan identitas tenant tidak berubah.
+- Wajib isi alasan pembukaan kembali.
+- Wajib autentikasi ulang PIN Admin.
+- Tombol utama: **Buka Kembali**; tombol sekunder: **Batal**.
+
+State:
+- Saat proses berjalan, tombol dinonaktifkan dan tampilkan indikator proses.
+- Jika berhasil, status detail dan daftar diperbarui menjadi **Aktif**, serta tampilkan konfirmasi singkat.
+- Jika gagal, pertahankan status **Ditutup** dan tampilkan pesan aman yang menjelaskan blocker.
+- QR Request yang menemukan tenant CLOSED menampilkan pesan bahwa tenant harus dibuka kembali dari Detail Tenant oleh Admin; jangan menawarkan auto-reopen.
+- Status CLOSED pada daftar, detail, filter, dan laporan harus konsisten menggunakan label **Ditutup**, bukan teks Inggris.
