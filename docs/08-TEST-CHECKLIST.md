@@ -165,7 +165,7 @@
 - [ ] Eligibility recheck menolak tenant/device/product nonaktif, subscription tidak eligible, batas perangkat terlampaui, atau key tidak aktif.
 - [ ] Snapshot entitlement pada license record tidak berubah setelah plan diedit.
 - [ ] Kegagalan audit dalam transaksi issuance membatalkan issuance.
-- [ ] **[TERHALANG MENUNGGU PERUBAHAN POS]:** Verifikasi QR Response aktual oleh build RELEASE `nizamkhadijah-ind/Pos-parfum-refil` (dengan key tertanam `adm-a88d1f1c78ca` atau hasil rebuild setelah rotasi key) belum dapat dijalankan di workspace ini.
+- [ ] Verifikasi QR Response aktual oleh build RELEASE `nizamkhadijah-ind/Pos-parfum-refil` yang mem-pin `adm-5633038704d0`; lakukan pengujian end-to-end pada perangkat fisik sebelum menyatakan interoperabilitas produksi lulus.
 
 ### TC-12 — QR Issuer UI and Camera (T12 / M7-04A, M7-04B & M7-04C)
 - [ ] Scan QR valid offline berhasil.
@@ -177,7 +177,7 @@
 - [ ] Registrasi/resolve tenant & binding perangkat `POS_PARFUM` dari `POSQR-REQ|v2|` mempertahankan `tenant_id` POS persis, membuat `centralBusinessId` internal secara idempotent, menegakkan kuota `max_devices`, menolak `SUSPENDED`/`REVOKED` tanpa auto-aktivasi, dan mengotorisasi perangkat `PENDING` via PIN reauth.
 - [ ] Adapter Laundry menampilkan integrasi belum tersedia (`DISABLED_PENDING_CONTRACT`) tanpa tombol registrasi, binding, otorisasi, maupun penerbitan/signing.
 - [ ] Adapter POS menampilkan alasan blokir spesifik dalam bahasa Indonesia (bukan sekadar `DISABLED`) dan tidak menampilkan `ENABLED` sebelum pemeriksaan selesai.
-- [ ] Security Settings menampilkan ekspor X.509 SPKI Base64/PEM/fingerprint + tombol salin + peringatan rebuild POS untuk `adm-a88d1f1c78ca`, serta form verifikasi trusted key POS dengan PIN re-auth.
+- [ ] Security Settings menampilkan ekspor X.509 SPKI Base64/PEM/fingerprint + tombol salin + peringatan rebuild POS untuk `adm-5633038704d0`, serta form verifikasi trusted key POS dengan PIN re-auth.
 - [ ] Izin kamera ditolak ditangani tanpa crash.
 - [ ] Kamera tidak tersedia memiliki error/fallback yang jelas.
 - [ ] QR Response bitmap dan wire teks hanya tampil setelah PIN reauth, signing, dan commit sukses.
@@ -241,7 +241,7 @@
 - [ ] Password, derived key, private key, dan plaintext backup tidak ditemukan di DB/log/backup output.
 
 #### TC-14B — Recovery Perangkat Baru dan Batas Offline
-- [ ] Jika tidak ada cadangan `SBADM-KEY` yang valid, perangkat baru membuat Administrator Signing Key recoverable baru; kunci legacy non-exportable lama tidak dianggap dapat diekspor.
+- [ ] Jika tidak ada cadangan `SBADM-KEY` yang valid, perangkat baru membuat Administrator Signing Key recoverable baru melalui JCA; private key disimpan terenkripsi lokal dengan kunci pembungkus Android Keystore, dan kunci legacy non-exportable lama tidak dianggap dapat diekspor.
 - [ ] Recovery ditolak jika Root public key tepercaya atau protokol authorization belum tersedia.
 - [ ] Root authorization dengan signature salah, device identity berbeda, fingerprint public key berbeda, expired, authorization ID duplikat, atau replay ditolak.
 - [ ] Pemilik mengonfirmasi perangkat lama tidak digunakan lagi dan telah dinonaktifkan secara operasional sebelum aktivasi perangkat baru.
