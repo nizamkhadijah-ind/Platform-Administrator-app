@@ -438,6 +438,9 @@ class PosQrScannerUiRobolectricTest {
                 override fun observeBindingHistoryForDevice(deviceIdRef: String) = flowOf(emptyList<DeviceBindingHistory>())
                 override fun observeAllBindingHistory() = flowOf(emptyList<DeviceBindingHistory>())
                 override suspend fun countBindingHistory() = DomainResult.Success(0)
+                override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) = DomainResult.Success(0)
+                override suspend fun deleteOwnBindingHistory(deviceIdRef: String) = DomainResult.Success(0)
+                override suspend fun deleteById(id: String) = DomainResult.Success(Unit)
             }
             val plan = Plan(
                 id = "plan-ui",
@@ -617,6 +620,8 @@ class PosQrScannerUiRobolectricTest {
             DomainResult.Success(licenses.values.maxOfOrNull { it.licenseSequence } ?: 0L)
         override fun observeAllLicenses() = flowOf(licenses.values.toList())
         override suspend fun countLicenses() = DomainResult.Success(licenses.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(licenses.values.count { it.deviceIdRef == deviceIdRef })
         override suspend fun recordIssuanceRequest(request: IssuanceRequest) =
             DomainResult.Success(Unit).also { requests["${request.productId}|${request.requestId}"] = request }
         override suspend fun getIssuanceRequest(productId: String, requestId: String) =

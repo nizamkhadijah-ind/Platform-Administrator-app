@@ -117,6 +117,11 @@ class LicenseRepositoryImpl @Inject constructor(
     override suspend fun countLicenses(): DomainResult<Int> =
         runStorageOperation("menghitung lisensi") { licenseRecordDao.count() }
 
+    override suspend fun countLicensesForDevice(deviceIdRef: String): DomainResult<Int> =
+        runStorageOperation("menghitung lisensi terkait perangkat") {
+            licenseRecordDao.countByDeviceIdRef(deviceIdRef)
+        }
+
     override suspend fun recordIssuanceRequest(request: IssuanceRequest): DomainResult<Unit> =
         runStorageOperation("memvalidasi dan mencatat issuance request") {
             val product = productDao.getByProductId(request.productId)?.toDomain()

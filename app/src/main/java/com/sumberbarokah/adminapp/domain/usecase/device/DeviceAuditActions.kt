@@ -17,6 +17,9 @@ object DeviceAuditActions {
     const val DEVICE_AUTHORIZED = "DEVICE_AUTHORIZED"
     const val DEVICE_SUSPENDED = "DEVICE_SUSPENDED"
     const val DEVICE_REVOKED = "DEVICE_REVOKED"
+    const val DEVICE_RECOVERED = "DEVICE_RECOVERED"
+    const val DEVICE_REJECTED = "DEVICE_REJECTED"
+    const val DEVICE_DELETED = "DEVICE_DELETED"
     const val DEVICE_TRANSFERRED = "DEVICE_TRANSFERRED"
 
     fun registerMetadataJson(device: Device, validatedRequestId: String): String =
@@ -49,6 +52,12 @@ object DeviceAuditActions {
         maxDevices: Int? = null,
     ): String =
         "{\"reauthenticated\":$reauthenticated,\"activeCount\":${encodeJsonValue(activeCount)},\"maxDevices\":${encodeJsonValue(maxDevices)},\"before\":${deviceSnapshot(before)},\"after\":${deviceSnapshot(after)}}"
+
+    fun deletedMetadataJson(
+        device: Device,
+        reason: String,
+    ): String =
+        "{\"reauthenticated\":true,\"previousStatus\":${encodeJsonValue(device.status.name)},\"reason\":${encodeJsonValue(reason)},\"deletedSnapshot\":${deviceSnapshot(device)}}"
 
     fun transferMetadataJson(
         sourceBefore: Device,

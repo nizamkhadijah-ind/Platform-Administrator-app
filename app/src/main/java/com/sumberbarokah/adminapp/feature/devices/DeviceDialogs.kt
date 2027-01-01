@@ -64,19 +64,29 @@ fun DeviceActionReauthDialog(
     val titleRes = when (state.action) {
         DeviceReauthActionType.AUTHORIZE -> R.string.device_dialog_authorize_title
         DeviceReauthActionType.SUSPEND -> R.string.device_dialog_suspend_title
+        DeviceReauthActionType.REJECT -> R.string.device_dialog_reject_title
         DeviceReauthActionType.REVOKE -> R.string.device_dialog_revoke_title
+        DeviceReauthActionType.RECOVER -> R.string.device_dialog_recover_title
+        DeviceReauthActionType.DELETE -> R.string.device_dialog_delete_title
     }
     val bodyRes = when (state.action) {
         DeviceReauthActionType.AUTHORIZE -> R.string.device_dialog_authorize_body
         DeviceReauthActionType.SUSPEND -> R.string.device_dialog_suspend_body
+        DeviceReauthActionType.REJECT -> R.string.device_dialog_reject_body
         DeviceReauthActionType.REVOKE -> R.string.device_dialog_revoke_body
+        DeviceReauthActionType.RECOVER -> R.string.device_dialog_recover_body
+        DeviceReauthActionType.DELETE -> R.string.device_dialog_delete_body
     }
     val confirmRes = when (state.action) {
         DeviceReauthActionType.AUTHORIZE -> R.string.device_action_authorize
         DeviceReauthActionType.SUSPEND -> R.string.device_action_suspend
+        DeviceReauthActionType.REJECT -> R.string.device_action_reject
         DeviceReauthActionType.REVOKE -> R.string.device_action_revoke
+        DeviceReauthActionType.RECOVER -> R.string.device_action_recover
+        DeviceReauthActionType.DELETE -> R.string.device_action_delete
     }
-    val isDestructive = state.action == DeviceReauthActionType.REVOKE
+    val isDestructive = state.action == DeviceReauthActionType.REVOKE ||
+        state.action == DeviceReauthActionType.DELETE
     val canSubmit = !isSubmitting && state.reason.trim().isNotEmpty() && pinInput.isNotEmpty()
 
     AlertDialog(
@@ -108,6 +118,91 @@ fun DeviceActionReauthDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (state.action == DeviceReauthActionType.RECOVER) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("device_recover_identity_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.device_dialog_recover_identity_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(
+                                    id = R.string.device_dialog_identity_product_tenant,
+                                    state.device.productId,
+                                    state.tenantName?.let { "$it (${state.device.tenantId})" }
+                                        ?: state.device.tenantId,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = state.device.deviceId,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.device_dialog_recover_history_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (state.action == DeviceReauthActionType.DELETE) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("device_delete_confirm_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = state.device.deviceLabel ?: state.device.deviceId,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = state.device.deviceId,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = stringResource(
+                                    id = R.string.device_dialog_delete_tenant_info,
+                                    state.tenantName?.let { "$it (${state.device.tenantId})" }
+                                        ?: state.device.tenantId,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = stringResource(id = R.string.device_dialog_delete_scope_warning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = state.reason,

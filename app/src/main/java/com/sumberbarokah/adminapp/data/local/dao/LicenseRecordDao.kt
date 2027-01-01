@@ -62,6 +62,9 @@ interface LicenseRecordDao {
     @Query("SELECT COUNT(*) FROM license_records")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM license_records WHERE device_id_ref = :deviceIdRef")
+    suspend fun countByDeviceIdRef(deviceIdRef: String): Int
+
     @Query("SELECT status, COUNT(*) AS count FROM license_records GROUP BY status")
     suspend fun countGroupedByStatus(): List<LicenseStatusCountTuple>
 }

@@ -441,6 +441,7 @@ private fun DeviceFilterHeader(
                     DeviceStatus.ACTIVE -> R.string.device_status_active
                     DeviceStatus.SUSPENDED -> R.string.device_status_suspended
                     DeviceStatus.REVOKED -> R.string.device_status_revoked
+                    DeviceStatus.REJECTED -> R.string.device_status_rejected
                 }
                 FilterChip(
                     selected = selectedStatus == status,

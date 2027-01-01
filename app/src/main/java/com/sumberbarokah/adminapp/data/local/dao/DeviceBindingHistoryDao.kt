@@ -38,4 +38,15 @@ interface DeviceBindingHistoryDao {
 
     @Query("SELECT COUNT(*) FROM device_binding_history")
     suspend fun count(): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM device_binding_history
+        WHERE related_device_id_ref = :deviceIdRef AND device_id_ref != :deviceIdRef
+        """,
+    )
+    suspend fun countIncomingRelatedReferences(deviceIdRef: String): Int
+
+    @Query("DELETE FROM device_binding_history WHERE device_id_ref = :deviceIdRef")
+    suspend fun deleteByDeviceIdRef(deviceIdRef: String): Int
 }

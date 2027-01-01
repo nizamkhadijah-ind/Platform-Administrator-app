@@ -36,6 +36,7 @@ interface LicenseRepository {
     ): DomainResult<Long>
     fun observeAllLicenses(): Flow<List<LicenseRecord>>
     suspend fun countLicenses(): DomainResult<Int>
+    suspend fun countLicensesForDevice(deviceIdRef: String): DomainResult<Int>
 
     suspend fun recordIssuanceRequest(request: IssuanceRequest): DomainResult<Unit>
     suspend fun getIssuanceRequest(productId: String, requestId: String): DomainResult<IssuanceRequest?>

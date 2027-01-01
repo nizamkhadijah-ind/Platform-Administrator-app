@@ -660,6 +660,9 @@ class PosCatalogKeyEnvelopeCryptoTest {
         override fun observeBindingHistoryForDevice(deviceIdRef: String) = flowOf(emptyList<DeviceBindingHistory>())
         override fun observeAllBindingHistory() = flowOf(emptyList<DeviceBindingHistory>())
         override suspend fun countBindingHistory() = DomainResult.Success(0)
+        override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) = DomainResult.Success(0)
+        override suspend fun deleteOwnBindingHistory(deviceIdRef: String) = DomainResult.Success(0)
+        override suspend fun deleteById(id: String) = DomainResult.Success(Unit).also { if (record?.id == id) record = null }
     }
 
     private class MemPlanRepo : PlanRepository {
@@ -700,6 +703,8 @@ class PosCatalogKeyEnvelopeCryptoTest {
             DomainResult.Success(records.filter { it.productId == productId && it.tenantId == tenantId && it.deviceIdRef == deviceIdRef }.maxOfOrNull { it.licenseSequence } ?: 0L)
         override fun observeAllLicenses() = flowOf(records.toList())
         override suspend fun countLicenses() = DomainResult.Success(records.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(records.count { it.deviceIdRef == deviceIdRef })
         override suspend fun recordIssuanceRequest(request: IssuanceRequest): DomainResult<Unit> {
             requests += request
             return DomainResult.Success(Unit)

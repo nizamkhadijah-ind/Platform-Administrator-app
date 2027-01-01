@@ -17,11 +17,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -231,6 +234,35 @@ fun DeviceDetailPane(
                                 }
                             }
                         }
+
+                        if (device.status == DeviceStatus.REJECTED) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("device_rejected_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Cancel,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(id = R.string.device_rejected_banner_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -371,6 +403,29 @@ fun DeviceDetailPane(
                                     )
                                 }
                             }
+                            if (detail.canReject) {
+                                OutlinedButton(
+                                    onClick = { onRequestAction(device, DeviceReauthActionType.REJECT) },
+                                    enabled = !isSubmitting,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("device_action_reject_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Cancel,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(id = R.string.device_action_reject),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                            }
                             if (detail.canTransfer) {
                                 OutlinedButton(
                                     onClick = onOpenTransfer,
@@ -413,9 +468,112 @@ fun DeviceDetailPane(
                                     )
                                 }
                             }
+                            if (detail.canRecover) {
+                                Button(
+                                    onClick = { onRequestAction(device, DeviceReauthActionType.RECOVER) },
+                                    enabled = !isSubmitting,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("device_action_recover_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.RestartAlt,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(id = R.string.device_action_recover),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                            }
+                            if (detail.canDelete) {
+                                Button(
+                                    onClick = { onRequestAction(device, DeviceReauthActionType.DELETE) },
+                                    enabled = !isSubmitting,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError,
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("device_action_delete_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(id = R.string.device_action_delete),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                            }
                         }
 
-                        if (device.status != DeviceStatus.REVOKED && !detail.canTransfer) {
+                        detail.recoveryBlockerMessage?.let { blocker ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = AdminWarningContainer,
+                                border = BorderStroke(1.dp, AdminWarning.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("device_recovery_blocker_note"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        tint = AdminWarning,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = blocker,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AdminWarning,
+                                    )
+                                }
+                            }
+                        }
+
+                        detail.deleteBlockerMessage?.let { blocker ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = AdminWarningContainer,
+                                border = BorderStroke(1.dp, AdminWarning.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("device_delete_blocker_note"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        tint = AdminWarning,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = blocker,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AdminWarning,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (device.status != DeviceStatus.REVOKED &&
+                            device.status != DeviceStatus.REJECTED &&
+                            !detail.canTransfer
+                        ) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.surfaceVariant,

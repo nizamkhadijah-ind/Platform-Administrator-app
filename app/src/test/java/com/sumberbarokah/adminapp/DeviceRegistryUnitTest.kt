@@ -36,13 +36,20 @@ import com.sumberbarokah.adminapp.domain.service.DefaultAuditService
 import com.sumberbarokah.adminapp.domain.service.TransactionRunner
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditQueryFilter
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditQueryPage
+import com.sumberbarokah.adminapp.domain.model.IssuanceRequest
+import com.sumberbarokah.adminapp.domain.model.LicenseRecord
+import com.sumberbarokah.adminapp.domain.model.LicenseStatus
+import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
 import com.sumberbarokah.adminapp.domain.usecase.common.DeviceValidator
 import com.sumberbarokah.adminapp.domain.usecase.device.AuthorizeDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.DeleteRejectedDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.DeviceAuditActions
 import com.sumberbarokah.adminapp.domain.usecase.device.DeviceRegistryPolicy
 import com.sumberbarokah.adminapp.domain.usecase.device.GetDeviceDetailUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.RecoverRevokedDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.RegisterOrResolveDeviceRequest
 import com.sumberbarokah.adminapp.domain.usecase.device.RegisterOrResolveDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.RejectDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.RevokeDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.SuspendDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.TransferDeviceRequest
@@ -51,6 +58,7 @@ import com.sumberbarokah.adminapp.feature.devices.DevicesViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -621,6 +629,261 @@ class DeviceRegistryUnitTest {
         assertTrue("CancellationException wajib dipropagasi", caught)
     }
 
+    @Test
+    fun recoverRevokedDevice_succeedsWithoutNewQr_preservesIdentityAndPriorRevokeHistory() = runBlocking {
+        val env = TestDeviceEnv()
+        val proof = env.validProof()
+        val reg = requireSuccess(
+            "register",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "recover-dev-01",
+                    deviceLabel = "Kasir Utama",
+                    appVersion = "2.1.0",
+                    contractVersion = "v2",
+                    validatedRequestId = "qr-rec-1",
+                    signingPublicKeySpkiB64 = "SPKI-DEV-RECOVER-01",
+                ),
+            ),
+        ).device
+
+        val authorized = requireSuccess("authorize", env.authorize(reg.id, "Aktivasi awal", proof))
+        assertEquals(DeviceStatus.ACTIVE, authorized.status)
+
+        env.nowMs += 1_000L
+        val revoked = requireSuccess("revoke", env.revoke(reg.id, "Perlu audit fisik sementara", proof))
+        assertEquals(DeviceStatus.REVOKED, revoked.status)
+        val originalRevokedAt = revoked.revokedAt
+        assertNotNull(originalRevokedAt)
+
+        env.nowMs += 2_000L
+        val recovered = requireSuccess(
+            "recover",
+            env.recoverRevoked(reg.id, "Perangkat diverifikasi ulang dan layak aktif", proof),
+        )
+        assertEquals(DeviceStatus.ACTIVE, recovered.status)
+        assertEquals(reg.id, recovered.id)
+        assertEquals(reg.deviceId, recovered.deviceId)
+        assertEquals(reg.productId, recovered.productId)
+        assertEquals(reg.tenantId, recovered.tenantId)
+        assertEquals("SPKI-DEV-RECOVER-01", recovered.signingPublicKeySpkiB64)
+        assertEquals(originalRevokedAt, recovered.revokedAt)
+        assertEquals(env.nowMs, recovered.authorizedAt)
+
+        val detail = requireSuccess("detail", env.getDetail(reg.id))
+        assertTrue(detail.bindingHistory.any { it.action == DeviceBindingAction.REVOKED })
+        val reactivated = detail.bindingHistory.firstOrNull { it.action == DeviceBindingAction.REACTIVATED }
+        assertNotNull(reactivated)
+        assertEquals(DeviceStatus.REVOKED, reactivated?.previousStatus)
+        assertEquals(DeviceStatus.ACTIVE, reactivated?.newStatus)
+        assertEquals(DeviceAuditActions.DEVICE_RECOVERED, env.auditRepo.events.last().action)
+    }
+
+    @Test
+    fun recoverRevokedDevice_failClosedValidation_rejectsIneligibleStatesAndRollsBack() = runBlocking {
+        val env = TestDeviceEnv()
+        val proof = env.validProof()
+
+        // 1. Non-REVOKED (PENDING) ditolak
+        val pending = requireSuccess(
+            "reg pending",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "rec-pending-01",
+                    validatedRequestId = "qr-rec-p1",
+                ),
+            ),
+        ).device
+        assertFailureCode("recover pending", env.recoverRevoked(pending.id, "Tidak valid", proof), DomainErrorCode.CONFLICT)
+
+        // Revoke lalu test berbagai kegagalan kelayakan
+        requireSuccess("auth", env.authorize(pending.id, "Auth awal", proof))
+        requireSuccess("revoke", env.revoke(pending.id, "Revoke awal", proof))
+
+        // 2. Reason kosong / Proof expired
+        assertFailureCode("blank reason", env.recoverRevoked(pending.id, "   ", proof), DomainErrorCode.VALIDATION_ERROR)
+        assertFailureCode("missing proof", env.recoverRevoked(pending.id, "Alasan valid", null), DomainErrorCode.VALIDATION_ERROR)
+
+        // 3. Kuota max_devices (1) penuh oleh perangkat lain yang aktif
+        val competitor = requireSuccess(
+            "reg competitor",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "rec-competitor-02",
+                    validatedRequestId = "qr-rec-c2",
+                ),
+            ),
+        ).device
+        requireSuccess("auth competitor", env.authorize(competitor.id, "Isi slot 1", proof))
+        assertFailureCode("quota full", env.recoverRevoked(pending.id, "Pulihkan saat penuh", proof), DomainErrorCode.CONFLICT)
+        assertEquals(DeviceStatus.REVOKED, env.deviceRepo.devices[pending.id]?.status)
+
+        // 4. Tenant suspended
+        requireSuccess("revoke competitor", env.revoke(competitor.id, "Kosongkan slot", proof))
+        env.tenantRepo.tenants[env.posTenantA.id] = env.posTenantA.copy(status = TenantStatus.SUSPENDED)
+        assertFailureCode("tenant suspended", env.recoverRevoked(pending.id, "Tenant suspend", proof), DomainErrorCode.CONFLICT)
+        env.tenantRepo.tenants[env.posTenantA.id] = env.posTenantA
+
+        // 5. Subscription expired
+        val origSub = env.subRepo.subs.first { it.tenantId == env.posTenantA.tenantId }
+        val idx = env.subRepo.subs.indexOf(origSub)
+        env.subRepo.subs[idx] = origSub.copy(status = SubscriptionStatus.EXPIRED, validUntil = env.nowMs - 1_000L)
+        assertFailureCode("sub expired", env.recoverRevoked(pending.id, "Sub habis", proof), DomainErrorCode.SUBSCRIPTION_INACTIVE)
+        env.subRepo.subs[idx] = origSub
+
+        // 6. Product inactive
+        val origProd = env.productRepo.products[PlatformProductIds.POS_PARFUM]!!
+        env.productRepo.products[PlatformProductIds.POS_PARFUM] = origProd.copy(status = ProductStatus.INACTIVE)
+        assertFailureCode("prod inactive", env.recoverRevoked(pending.id, "Produk off", proof), DomainErrorCode.PRODUCT_DISABLED)
+        env.productRepo.products[PlatformProductIds.POS_PARFUM] = origProd
+
+        // 7. Konflik binding (ada perangkat ACTIVE lain dengan deviceId yang sama di tenant/produk lain)
+        val duplicateDevice = competitor.copy(
+            id = "dup-active-id",
+            deviceId = pending.deviceId,
+            tenantId = env.posTenantB.tenantId,
+            status = DeviceStatus.ACTIVE,
+        )
+        env.deviceRepo.devices[duplicateDevice.id] = duplicateDevice
+        assertFailureCode("binding conflict", env.recoverRevoked(pending.id, "Konflik binding", proof), DomainErrorCode.BINDING_MISMATCH)
+        env.deviceRepo.devices.remove(duplicateDevice.id)
+
+        // 8. Rollback jika histori gagal ditulis
+        val auditBefore = env.auditRepo.events.size
+        val histBefore = env.deviceRepo.histories.size
+        env.deviceRepo.failOnHistoryOrdinal = 1
+        assertFailureCode("rollback", env.recoverRevoked(pending.id, "Uji rollback", proof), DomainErrorCode.STORAGE_FAILURE)
+        assertEquals(DeviceStatus.REVOKED, env.deviceRepo.devices[pending.id]?.status)
+        assertEquals(auditBefore, env.auditRepo.events.size)
+        assertEquals(histBefore, env.deviceRepo.histories.size)
+    }
+
+    @Test
+    fun rejectAndDeleteRejectedDevice_enforcesGuardsAndAllowsFreshReregistration() = runBlocking {
+        val env = TestDeviceEnv()
+        val proof = env.validProof()
+
+        val pending = requireSuccess(
+            "reg pending",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "reject-delete-install-01",
+                    deviceLabel = "Kasir Uji",
+                    validatedRequestId = "qr-rej-1",
+                ),
+            ),
+        ).device
+
+        val detailPending = requireSuccess("detail pending", env.getDetail(pending.id))
+        assertTrue(detailPending.canReject)
+        assertFalse(detailPending.canDelete)
+
+        // Tolak PENDING -> REJECTED
+        val rejected = requireSuccess("reject", env.reject(pending.id, "Perangkat tidak dikenal oleh owner", proof))
+        assertEquals(DeviceStatus.REJECTED, rejected.status)
+        assertEquals(DeviceAuditActions.DEVICE_REJECTED, env.auditRepo.events.last().action)
+        assertEquals(DeviceBindingAction.REJECTED, env.deviceRepo.histories.last().action)
+        assertFailureCode("cannot authorize REJECTED", DeviceValidator.validateEligibleForAuthorization(rejected), DomainErrorCode.DEVICE_NOT_AUTHORIZED)
+
+        // Detail REJECTED menampilkan canDelete dan menyembunyikan canRecover/canRevoke/canAuthorize
+        val detailRejected = requireSuccess("detail rejected", env.getDetail(pending.id))
+        assertTrue(detailRejected.canDelete)
+        assertFalse(detailRejected.canRecover)
+        assertFalse(detailRejected.canAuthorize)
+        assertFalse(detailRejected.canRevoke)
+        assertFalse(detailRejected.canReject)
+
+        // Tidak boleh menghapus perangkat non-REJECTED
+        val activeDev = requireSuccess(
+            "reg active",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "active-keep-02",
+                    validatedRequestId = "qr-rej-2",
+                ),
+            ),
+        ).device
+        requireSuccess("auth active", env.authorize(activeDev.id, "Tetap aktif", proof))
+        assertFailureCode("cannot delete ACTIVE", env.deleteRejected(activeDev.id, "Salah hapus", proof), DomainErrorCode.CONFLICT)
+
+        // Ditolak jika masih ada license_records atau related_device_id_ref
+        env.licenseRepo.licenses["lic-ref"] = LicenseRecord(
+            id = "lic-ref",
+            licenseId = "LIC-REF-1",
+            productId = PlatformProductIds.POS_PARFUM,
+            tenantId = env.posTenantA.tenantId,
+            deviceIdRef = rejected.id,
+            subscriptionIdRef = "sub-a",
+            planIdRef = "plan-pos-1",
+            licenseSequence = 1L,
+            status = LicenseStatus.ACTIVE,
+            issuedAt = env.nowMs,
+            validFrom = env.nowMs,
+            validUntil = env.nowMs + 10_000L,
+            entitlementSnapshotJson = "{}",
+            contractVersion = "v2",
+            schemaVersion = 2,
+            keyId = "k1",
+            payloadDigest = "d1",
+            signature = "s1",
+            createdAt = env.nowMs,
+        )
+        assertFailureCode("blocked by license", env.deleteRejected(rejected.id, "Hapus", proof), DomainErrorCode.CONFLICT)
+        env.licenseRepo.licenses.clear()
+
+        // Rollback jika deleteById gagal
+        val histCountBeforeFail = env.deviceRepo.histories.size
+        val auditCountBeforeFail = env.auditRepo.events.size
+        env.deviceRepo.failOnNextDeleteById = true
+        assertFailureCode("delete rollback", env.deleteRejected(rejected.id, "Simulasi gagal hapus", proof), DomainErrorCode.STORAGE_FAILURE)
+        assertNotNull(env.deviceRepo.devices[rejected.id])
+        assertEquals(histCountBeforeFail, env.deviceRepo.histories.size)
+        assertEquals(auditCountBeforeFail, env.auditRepo.events.size)
+
+        // Hapus REJECTED berhasil: histori miliknya & row devices terhapus, audit_events & activeDev tetap utuh
+        val deleted = requireSuccess("delete rejected", env.deleteRejected(rejected.id, "Bersihkan entri ditolak", proof))
+        assertEquals(rejected.id, deleted.id)
+        assertNull(env.deviceRepo.devices[rejected.id])
+        assertTrue(env.deviceRepo.histories.none { it.deviceIdRef == rejected.id })
+        assertNotNull(env.deviceRepo.devices[activeDev.id])
+        assertTrue(env.deviceRepo.histories.any { it.deviceIdRef == activeDev.id })
+        assertNotNull(env.tenantRepo.tenants[env.posTenantA.id])
+        assertEquals(1, env.subRepo.subs.count { it.tenantId == env.posTenantA.tenantId })
+        val deleteAudit = env.auditRepo.events.last()
+        assertEquals(DeviceAuditActions.DEVICE_DELETED, deleteAudit.action)
+        assertEquals(AuditOutcome.SUCCESS, deleteAudit.outcome)
+        assertTrue(deleteAudit.metadataJson.contains("reject-delete-install-01"))
+        assertTrue(deleteAudit.metadataJson.contains("REJECTED"))
+
+        // Pendaftaran ulang dengan device_id sama menghasilkan entri PENDING baru
+        val reregistered = requireSuccess(
+            "re-register after delete",
+            env.registerOrResolve(
+                RegisterOrResolveDeviceRequest(
+                    productId = PlatformProductIds.POS_PARFUM,
+                    tenantId = env.posTenantA.tenantId,
+                    deviceId = "reject-delete-install-01",
+                    deviceLabel = "Kasir Didaftar Ulang",
+                    validatedRequestId = "qr-rej-reregister",
+                ),
+            ),
+        )
+        assertFalse(reregistered.resolvedExisting)
+        assertEquals(DeviceStatus.PENDING, reregistered.device.status)
+        assertEquals("reject-delete-install-01", reregistered.device.deviceId)
+        assertTrue(reregistered.device.id != rejected.id)
+    }
+
     private fun <T> requireSuccess(label: String, result: DomainResult<T>): T {
         return when (result) {
             is DomainResult.Success -> result.value
@@ -649,6 +912,7 @@ class DeviceRegistryUnitTest {
         val deviceRepo = InMemoryDeviceRepo(productRepo, tenantRepo)
         val planRepo = InMemoryPlanRepo()
         val subRepo = InMemorySubscriptionRepo()
+        val licenseRepo = InMemoryLicenseRepo()
         val auditRepo = InMemoryAuditRepo()
         val txRunner = ReentrantRollbackTxRunner(deviceRepo, auditRepo)
         val auditService = DefaultAuditService(auditRepo, txRunner, clockEpochMs = { nowMs }, idGenerator = ::nextId)
@@ -791,6 +1055,7 @@ class DeviceRegistryUnitTest {
             tenantRepository = tenantRepo,
             subscriptionRepository = subRepo,
             planRepository = planRepo,
+            licenseRepository = licenseRepo,
             clockEpochMs = { nowMs },
         )
         val registerOrResolve = RegisterOrResolveDeviceUseCase(
@@ -822,6 +1087,15 @@ class DeviceRegistryUnitTest {
             clockEpochMs = { nowMs },
             idGenerator = ::nextId,
         )
+        val reject = RejectDeviceUseCase(
+            productRepository = productRepo,
+            tenantRepository = tenantRepo,
+            deviceRepository = deviceRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            clockEpochMs = { nowMs },
+            idGenerator = ::nextId,
+        )
         val revoke = RevokeDeviceUseCase(
             productRepository = productRepo,
             tenantRepository = tenantRepo,
@@ -830,6 +1104,24 @@ class DeviceRegistryUnitTest {
             transactionRunner = txRunner,
             clockEpochMs = { nowMs },
             idGenerator = ::nextId,
+        )
+        val recoverRevoked = RecoverRevokedDeviceUseCase(
+            productRepository = productRepo,
+            tenantRepository = tenantRepo,
+            deviceRepository = deviceRepo,
+            subscriptionRepository = subRepo,
+            planRepository = planRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            clockEpochMs = { nowMs },
+            idGenerator = ::nextId,
+        )
+        val deleteRejected = DeleteRejectedDeviceUseCase(
+            deviceRepository = deviceRepo,
+            licenseRepository = licenseRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            clockEpochMs = { nowMs },
         )
         val transfer = TransferDeviceUseCase(
             productRepository = productRepo,
@@ -945,6 +1237,7 @@ class DeviceRegistryUnitTest {
         val devices = linkedMapOf<String, Device>()
         val histories = mutableListOf<DeviceBindingHistory>()
         var failOnHistoryOrdinal: Int? = null
+        var failOnNextDeleteById: Boolean = false
         var throwCancellationOnNextInsert = false
         private val devicesFlow = MutableStateFlow<List<Device>>(emptyList())
 
@@ -1045,6 +1338,45 @@ class DeviceRegistryUnitTest {
 
         override fun observeAllBindingHistory(): Flow<List<DeviceBindingHistory>> = MutableStateFlow(histories.toList())
         override suspend fun countBindingHistory() = DomainResult.Success(histories.size)
+
+        override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) =
+            DomainResult.Success(histories.count { it.relatedDeviceIdRef == deviceIdRef && it.deviceIdRef != deviceIdRef })
+
+        override suspend fun deleteOwnBindingHistory(deviceIdRef: String): DomainResult<Int> {
+            val count = histories.count { it.deviceIdRef == deviceIdRef }
+            histories.removeAll { it.deviceIdRef == deviceIdRef }
+            return DomainResult.Success(count)
+        }
+
+        override suspend fun deleteById(id: String): DomainResult<Unit> {
+            if (failOnNextDeleteById) {
+                failOnNextDeleteById = false
+                return DomainResult.Failure(DomainError(DomainErrorCode.STORAGE_FAILURE, "Simulated delete failure"))
+            }
+            if (devices.remove(id) == null) {
+                return DomainResult.Failure(DomainError(DomainErrorCode.NOT_FOUND, "Device not found"))
+            }
+            devicesFlow.value = devices.values.toList()
+            return DomainResult.Success(Unit)
+        }
+    }
+
+    private class InMemoryLicenseRepo : LicenseRepository {
+        val licenses = linkedMapOf<String, LicenseRecord>()
+        val requests = linkedMapOf<String, IssuanceRequest>()
+        override suspend fun recordLicense(license: LicenseRecord) = DomainResult.Success(Unit).also { licenses[license.id] = license }
+        override suspend fun getLicenseById(id: String) = DomainResult.Success(licenses[id])
+        override suspend fun getByLicenseId(licenseId: String) = DomainResult.Success(licenses.values.firstOrNull { it.licenseId == licenseId })
+        override suspend fun getMaxSequenceForBinding(productId: String, tenantId: String, deviceIdRef: String) =
+            DomainResult.Success(licenses.values.filter { it.productId == productId && it.tenantId == tenantId && it.deviceIdRef == deviceIdRef }.maxOfOrNull { it.licenseSequence } ?: 0L)
+        override fun observeAllLicenses() = flowOf(licenses.values.toList())
+        override suspend fun countLicenses() = DomainResult.Success(licenses.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(licenses.values.count { it.deviceIdRef == deviceIdRef })
+        override suspend fun recordIssuanceRequest(request: IssuanceRequest) = DomainResult.Success(Unit).also { requests["${request.productId}|${request.requestId}"] = request }
+        override suspend fun getIssuanceRequest(productId: String, requestId: String) = DomainResult.Success(requests["$productId|$requestId"])
+        override fun observeAllIssuanceRequests() = flowOf(requests.values.toList())
+        override suspend fun countIssuanceRequests() = DomainResult.Success(requests.size)
     }
 
     private class InMemoryPlanRepo : PlanRepository {

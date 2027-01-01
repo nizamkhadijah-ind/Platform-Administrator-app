@@ -262,6 +262,13 @@ object DeviceValidator {
                 field = "status",
             ),
         )
+        DeviceStatus.REJECTED -> DomainResult.Failure(
+            DomainError(
+                code = DomainErrorCode.DEVICE_NOT_AUTHORIZED,
+                message = "Perangkat berstatus REJECTED dan tidak boleh diotorisasi.",
+                field = "status",
+            ),
+        )
         DeviceStatus.PENDING, DeviceStatus.ACTIVE -> DomainResult.Success(Unit)
     }
 }

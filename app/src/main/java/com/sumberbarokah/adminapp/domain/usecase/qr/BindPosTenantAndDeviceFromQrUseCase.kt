@@ -163,7 +163,9 @@ class BindPosTenantAndDeviceFromQrUseCase(
             it.productId == PlatformProductIds.POS_PARFUM && it.tenantId == parsed.tenantId
         }
         if (existingDevice != null &&
-            (existingDevice.status == DeviceStatus.SUSPENDED || existingDevice.status == DeviceStatus.REVOKED)
+            (existingDevice.status == DeviceStatus.SUSPENDED ||
+                existingDevice.status == DeviceStatus.REVOKED ||
+                existingDevice.status == DeviceStatus.REJECTED)
         ) {
             return DomainResult.Failure(buildRejectedDeviceStatus(parsed, existingDevice).error)
         }
@@ -290,7 +292,9 @@ class BindPosTenantAndDeviceFromQrUseCase(
                 it.productId == PlatformProductIds.POS_PARFUM && it.tenantId == parsed.tenantId
             }
             if (existingDevice != null &&
-                (existingDevice.status == DeviceStatus.SUSPENDED || existingDevice.status == DeviceStatus.REVOKED)
+                (existingDevice.status == DeviceStatus.SUSPENDED ||
+                    existingDevice.status == DeviceStatus.REVOKED ||
+                    existingDevice.status == DeviceStatus.REJECTED)
             ) {
                 val rejected = buildRejectedDeviceStatus(parsed, existingDevice)
                 pendingFailureAudit = rejected.auditRequest
@@ -396,7 +400,10 @@ class BindPosTenantAndDeviceFromQrUseCase(
             } else {
                 resolvedDevice
             }
-            if (boundDevice.status == DeviceStatus.SUSPENDED || boundDevice.status == DeviceStatus.REVOKED) {
+            if (boundDevice.status == DeviceStatus.SUSPENDED ||
+                boundDevice.status == DeviceStatus.REVOKED ||
+                boundDevice.status == DeviceStatus.REJECTED
+            ) {
                 val rejected = buildRejectedDeviceStatus(parsed, boundDevice)
                 pendingFailureAudit = rejected.auditRequest
                 return@runInTransaction DomainResult.Failure(rejected.error)

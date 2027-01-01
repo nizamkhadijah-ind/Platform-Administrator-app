@@ -1143,6 +1143,12 @@ class PosV2ReleaseInteroperabilityTest {
         override fun observeBindingHistoryForDevice(deviceIdRef: String) = flowOf(histories.filter { it.deviceIdRef == deviceIdRef })
         override fun observeAllBindingHistory() = flowOf(histories.toList())
         override suspend fun countBindingHistory() = DomainResult.Success(histories.size)
+        override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) =
+            DomainResult.Success(histories.count { it.relatedDeviceIdRef == deviceIdRef && it.deviceIdRef != deviceIdRef })
+        override suspend fun deleteOwnBindingHistory(deviceIdRef: String) =
+            DomainResult.Success(histories.count { it.deviceIdRef == deviceIdRef }.also { histories.removeAll { h -> h.deviceIdRef == deviceIdRef } })
+        override suspend fun deleteById(id: String) =
+            if (devices.remove(id) != null) DomainResult.Success(Unit) else DomainResult.Failure(DomainError(DomainErrorCode.NOT_FOUND, "missing"))
     }
 
     private class InMemorySubscriptionRepo : SubscriptionRepository {
@@ -1180,6 +1186,8 @@ class PosV2ReleaseInteroperabilityTest {
             DomainResult.Success(licenses.values.filter { it.productId == productId && it.tenantId == tenantId && it.deviceIdRef == deviceIdRef }.maxOfOrNull { it.licenseSequence } ?: 0L)
         override fun observeAllLicenses() = flowOf(licenses.values.toList())
         override suspend fun countLicenses() = DomainResult.Success(licenses.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(licenses.values.count { it.deviceIdRef == deviceIdRef })
         override suspend fun recordIssuanceRequest(request: IssuanceRequest) = DomainResult.Success(Unit).also { requests["${request.productId}|${request.requestId}"] = request }
         override suspend fun getIssuanceRequest(productId: String, requestId: String) = DomainResult.Success(requests["$productId|$requestId"])
         override fun observeAllIssuanceRequests() = flowOf(requests.values.toList())

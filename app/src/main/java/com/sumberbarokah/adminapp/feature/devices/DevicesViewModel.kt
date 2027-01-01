@@ -9,8 +9,11 @@ import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.PinVerificationResult
 import com.sumberbarokah.adminapp.domain.model.ReauthenticationProof
 import com.sumberbarokah.adminapp.domain.usecase.device.AuthorizeDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.DeleteRejectedDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.GetDeviceDetailUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.ObserveDevicesUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.RecoverRevokedDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.RejectDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.RevokeDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.SuspendDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.TransferDeviceRequest
@@ -44,7 +47,10 @@ class DevicesViewModel @Inject constructor(
     private val getDeviceDetailUseCase: GetDeviceDetailUseCase,
     private val authorizeDeviceUseCase: AuthorizeDeviceUseCase,
     private val suspendDeviceUseCase: SuspendDeviceUseCase,
+    private val rejectDeviceUseCase: RejectDeviceUseCase,
     private val revokeDeviceUseCase: RevokeDeviceUseCase,
+    private val recoverRevokedDeviceUseCase: RecoverRevokedDeviceUseCase,
+    private val deleteRejectedDeviceUseCase: DeleteRejectedDeviceUseCase,
     private val transferDeviceUseCase: TransferDeviceUseCase,
     private val verifyReauthenticationUseCase: VerifyReauthenticationUseCase,
     private val authManager: AdministratorAuthManager,
@@ -176,11 +182,13 @@ class DevicesViewModel @Inject constructor(
     }
 
     fun requestDeviceAction(device: Device, action: DeviceReauthActionType) {
+        val tenantName = _uiState.value.selectedDetail?.tenant?.displayName
         _uiState.update {
             it.copy(
                 actionDialogState = DeviceActionDialogState(
                     device = device,
                     action = action,
+                    tenantName = tenantName,
                 ),
             )
         }
@@ -224,25 +232,48 @@ class DevicesViewModel @Inject constructor(
                         authorizeDeviceUseCase(dialog.device.id, dialog.reason, proof)
                     DeviceReauthActionType.SUSPEND ->
                         suspendDeviceUseCase(dialog.device.id, dialog.reason, proof)
+                    DeviceReauthActionType.REJECT ->
+                        rejectDeviceUseCase(dialog.device.id, dialog.reason, proof)
                     DeviceReauthActionType.REVOKE ->
                         revokeDeviceUseCase(dialog.device.id, dialog.reason, proof)
+                    DeviceReauthActionType.RECOVER ->
+                        recoverRevokedDeviceUseCase(dialog.device.id, dialog.reason, proof)
+                    DeviceReauthActionType.DELETE ->
+                        deleteRejectedDeviceUseCase(dialog.device.id, dialog.reason, proof)
                 }
 
                 when (result) {
                     is DomainResult.Success -> {
                         val updated = result.value
-                        val verb = when (dialog.action) {
-                            DeviceReauthActionType.AUTHORIZE -> "diotorisasi"
-                            DeviceReauthActionType.SUSPEND -> "ditangguhkan"
-                            DeviceReauthActionType.REVOKE -> "dicabut"
+                        if (dialog.action == DeviceReauthActionType.DELETE) {
+                            detailJob?.cancel()
+                            _uiState.update {
+                                it.copy(
+                                    actionDialogState = null,
+                                    selectedDeviceInternalId = null,
+                                    selectedDetail = null,
+                                    isDetailLoading = false,
+                                    detailError = null,
+                                    feedbackMessage = "Perangkat ${updated.deviceId} berhasil dihapus. Perangkat dapat didaftarkan ulang melalui QR Request baru.",
+                                )
+                            }
+                        } else {
+                            val verb = when (dialog.action) {
+                                DeviceReauthActionType.AUTHORIZE -> "diotorisasi"
+                                DeviceReauthActionType.SUSPEND -> "ditangguhkan"
+                                DeviceReauthActionType.REJECT -> "ditolak"
+                                DeviceReauthActionType.REVOKE -> "dicabut"
+                                DeviceReauthActionType.RECOVER -> "dipulihkan"
+                                DeviceReauthActionType.DELETE -> "dihapus"
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    actionDialogState = null,
+                                    feedbackMessage = "Perangkat ${updated.deviceId} berhasil $verb (${updated.status.name}).",
+                                )
+                            }
+                            loadDeviceDetail(updated.id)
                         }
-                        _uiState.update {
-                            it.copy(
-                                actionDialogState = null,
-                                feedbackMessage = "Perangkat ${updated.deviceId} berhasil $verb (${updated.status.name}).",
-                            )
-                        }
-                        loadDeviceDetail(updated.id)
                     }
                     is DomainResult.Failure -> _uiState.update { current ->
                         current.copy(

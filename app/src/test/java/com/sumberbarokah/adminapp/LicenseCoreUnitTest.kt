@@ -1151,6 +1151,10 @@ class LicenseCoreUnitTest {
         override fun observeBindingHistoryForDevice(deviceIdRef: String) = flowOf(emptyList<DeviceBindingHistory>())
         override fun observeAllBindingHistory() = flowOf(emptyList<DeviceBindingHistory>())
         override suspend fun countBindingHistory() = DomainResult.Success(0)
+        override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) = DomainResult.Success(0)
+        override suspend fun deleteOwnBindingHistory(deviceIdRef: String) = DomainResult.Success(0)
+        override suspend fun deleteById(id: String) =
+            if (devices.remove(id) != null) DomainResult.Success(Unit) else DomainResult.Failure(DomainError(DomainErrorCode.NOT_FOUND, "missing"))
     }
 
     private class InMemorySubscriptionRepo : SubscriptionRepository {
@@ -1240,6 +1244,8 @@ class LicenseCoreUnitTest {
             )
         override fun observeAllLicenses() = flowOf(licenses.values.toList())
         override suspend fun countLicenses() = DomainResult.Success(licenses.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(licenses.values.count { it.deviceIdRef == deviceIdRef })
         override suspend fun recordIssuanceRequest(request: IssuanceRequest): DomainResult<Unit> {
             requests["${request.productId}|${request.requestId}"] = request
             return DomainResult.Success(Unit)

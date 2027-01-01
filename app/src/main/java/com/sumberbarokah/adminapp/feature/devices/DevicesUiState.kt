@@ -8,12 +8,16 @@ import com.sumberbarokah.adminapp.domain.usecase.device.DeviceDetail
 enum class DeviceReauthActionType {
     AUTHORIZE,
     SUSPEND,
+    REJECT,
     REVOKE,
+    RECOVER,
+    DELETE,
 }
 
 data class DeviceActionDialogState(
     val device: Device,
     val action: DeviceReauthActionType,
+    val tenantName: String? = null,
     val reason: String = "",
     val errorMessage: String? = null,
 )

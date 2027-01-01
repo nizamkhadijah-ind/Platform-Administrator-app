@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
@@ -62,6 +64,12 @@ fun DeviceStatusBadge(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
         )
+        DeviceStatus.REJECTED -> DeviceBadgeSpec(
+            label = stringResource(id = R.string.device_status_rejected),
+            icon = Icons.Outlined.Cancel,
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
     DeviceBadgeFrame(spec, modifier)
 }
@@ -101,6 +109,18 @@ fun DeviceBindingActionBadge(
             icon = Icons.Outlined.SwapHoriz,
             containerColor = AdminInfoContainer,
             contentColor = AdminInfo,
+        )
+        DeviceBindingAction.REACTIVATED -> DeviceBadgeSpec(
+            label = stringResource(id = R.string.device_action_badge_reactivated),
+            icon = Icons.Outlined.RestartAlt,
+            containerColor = AdminSuccessContainer,
+            contentColor = AdminSuccess,
+        )
+        DeviceBindingAction.REJECTED -> DeviceBadgeSpec(
+            label = stringResource(id = R.string.device_action_badge_rejected),
+            icon = Icons.Outlined.Cancel,
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
         )
     }
     DeviceBadgeFrame(spec, modifier)

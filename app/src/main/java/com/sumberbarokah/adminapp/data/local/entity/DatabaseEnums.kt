@@ -28,6 +28,7 @@ enum class DeviceStatus {
     ACTIVE,
     SUSPENDED,
     REVOKED,
+    REJECTED,
 }
 
 enum class DeviceBindingAction {
@@ -36,6 +37,8 @@ enum class DeviceBindingAction {
     SUSPENDED,
     REVOKED,
     TRANSFERRED,
+    REACTIVATED,
+    REJECTED,
 }
 
 enum class PlanType {

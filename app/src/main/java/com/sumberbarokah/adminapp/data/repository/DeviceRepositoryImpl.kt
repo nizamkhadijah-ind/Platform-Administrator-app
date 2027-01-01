@@ -133,4 +133,24 @@ class DeviceRepositoryImpl @Inject constructor(
         runStorageOperation("menghitung histori binding perangkat") {
             deviceBindingHistoryDao.count()
         }
+
+    override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String): DomainResult<Int> =
+        runStorageOperation("memeriksa referensi histori perangkat lain") {
+            deviceBindingHistoryDao.countIncomingRelatedReferences(deviceIdRef)
+        }
+
+    override suspend fun deleteOwnBindingHistory(deviceIdRef: String): DomainResult<Int> =
+        runStorageOperation("menghapus histori binding perangkat ditolak") {
+            deviceBindingHistoryDao.deleteByDeviceIdRef(deviceIdRef)
+        }
+
+    override suspend fun deleteById(id: String): DomainResult<Unit> =
+        runStorageOperation("menghapus perangkat ditolak") {
+            val rows = deviceDao.deleteById(id)
+            if (rows == 0) {
+                return DomainResult.Failure(
+                    DomainError(DomainErrorCode.NOT_FOUND, "Perangkat tidak ditemukan untuk dihapus.", "id"),
+                )
+            }
+        }
 }

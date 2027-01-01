@@ -24,4 +24,8 @@ interface DeviceRepository {
     fun observeBindingHistoryForDevice(deviceIdRef: String): Flow<List<DeviceBindingHistory>>
     fun observeAllBindingHistory(): Flow<List<DeviceBindingHistory>>
     suspend fun countBindingHistory(): DomainResult<Int>
+
+    suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String): DomainResult<Int>
+    suspend fun deleteOwnBindingHistory(deviceIdRef: String): DomainResult<Int>
+    suspend fun deleteById(id: String): DomainResult<Unit>
 }

@@ -12,9 +12,12 @@ import com.sumberbarokah.adminapp.domain.model.DomainResult
 import com.sumberbarokah.adminapp.domain.model.Plan
 import com.sumberbarokah.adminapp.domain.model.PlanEntitlement
 import com.sumberbarokah.adminapp.domain.model.Product
+import com.sumberbarokah.adminapp.domain.model.ProductStatus
 import com.sumberbarokah.adminapp.domain.model.ReauthenticationProof
 import com.sumberbarokah.adminapp.domain.model.Tenant
+import com.sumberbarokah.adminapp.domain.model.TenantStatus
 import com.sumberbarokah.adminapp.domain.repository.DeviceRepository
+import com.sumberbarokah.adminapp.domain.repository.LicenseRepository
 import com.sumberbarokah.adminapp.domain.repository.PlanRepository
 import com.sumberbarokah.adminapp.domain.repository.ProductRepository
 import com.sumberbarokah.adminapp.domain.repository.SubscriptionRepository
@@ -70,8 +73,13 @@ data class DeviceDetail(
     val eligibleTransferTargets: List<Device>,
     val canAuthorize: Boolean,
     val canSuspend: Boolean,
+    val canReject: Boolean = false,
     val canRevoke: Boolean,
+    val canRecover: Boolean = false,
+    val canDelete: Boolean = false,
     val canTransfer: Boolean,
+    val recoveryBlockerMessage: String? = null,
+    val deleteBlockerMessage: String? = null,
 )
 
 class ObserveDevicesUseCase(
@@ -86,6 +94,7 @@ class GetDeviceDetailUseCase(
     private val tenantRepository: TenantRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val planRepository: PlanRepository,
+    private val licenseRepository: LicenseRepository? = null,
     private val clockEpochMs: () -> Long = System::currentTimeMillis,
 ) {
     suspend operator fun invoke(deviceInternalId: String): DomainResult<DeviceDetail> {
@@ -158,10 +167,65 @@ class GetDeviceDetailUseCase(
             }
         }
 
-        val eligibleTransferTargets = if (device.status != DeviceStatus.REVOKED) {
+        val eligibleTransferTargets = if (
+            device.status != DeviceStatus.REVOKED &&
+            device.status != DeviceStatus.REJECTED
+        ) {
             tenantDevices.filter { it.id != device.id && it.status == DeviceStatus.PENDING }
         } else {
             emptyList()
+        }
+
+        val recoveryBlockerMessage = if (device.status == DeviceStatus.REVOKED) {
+            val bindingCheck = DeviceRegistryPolicy.validateActiveBindingContext(
+                product = product,
+                tenant = tenant,
+                expectedProductId = device.productId,
+                expectedTenantId = device.tenantId,
+            )
+            if (bindingCheck is DomainResult.Failure) {
+                bindingCheck.error.message
+            } else {
+                val sameDeviceBindings = when (val res = deviceRepository.getAllByDeviceId(device.deviceId)) {
+                    is DomainResult.Success -> res.value
+                    is DomainResult.Failure -> return res
+                }
+                val conflict = sameDeviceBindings.firstOrNull { other ->
+                    other.id != device.id && (
+                        other.productId != device.productId ||
+                            other.tenantId != device.tenantId ||
+                            other.status == DeviceStatus.ACTIVE
+                        )
+                }
+                if (conflict != null) {
+                    "Terdapat konflik binding aktif/lain untuk device_id ${device.deviceId}; pemulihan akan ditolak."
+                } else {
+                    quotaMessage
+                }
+            }
+        } else {
+            null
+        }
+
+        val deleteBlockerMessage = if (device.status == DeviceStatus.REJECTED) {
+            val licenseCount = when (val res = licenseRepository?.countLicensesForDevice(device.id)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return res
+                null -> 0
+            }
+            val incomingRefs = when (val res = deviceRepository.countIncomingBindingHistoryReferences(device.id)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return res
+            }
+            when {
+                licenseCount > 0 ->
+                    "Perangkat memiliki $licenseCount rekaman lisensi terikat sehingga tidak dapat dihapus."
+                incomingRefs > 0 ->
+                    "Perangkat masih dirujuk histori transfer perangkat lain sehingga tidak dapat dihapus."
+                else -> null
+            }
+        } else {
+            null
         }
 
         return DomainResult.Success(
@@ -174,10 +238,21 @@ class GetDeviceDetailUseCase(
                 maxDevicesLimit = maxDevices,
                 quotaStatusMessage = quotaMessage,
                 eligibleTransferTargets = eligibleTransferTargets,
-                canAuthorize = device.status == DeviceStatus.PENDING && quotaAllowsAuthorize,
+                canAuthorize = device.status == DeviceStatus.PENDING &&
+                    quotaAllowsAuthorize &&
+                    product?.status == ProductStatus.ACTIVE &&
+                    tenant?.status == TenantStatus.ACTIVE,
                 canSuspend = device.status == DeviceStatus.ACTIVE || device.status == DeviceStatus.PENDING,
-                canRevoke = device.status != DeviceStatus.REVOKED,
-                canTransfer = device.status != DeviceStatus.REVOKED && quotaAllowsTransfer && eligibleTransferTargets.isNotEmpty(),
+                canReject = device.status == DeviceStatus.PENDING,
+                canRevoke = device.status != DeviceStatus.REVOKED && device.status != DeviceStatus.REJECTED,
+                canRecover = device.status == DeviceStatus.REVOKED && recoveryBlockerMessage == null,
+                canDelete = device.status == DeviceStatus.REJECTED && deleteBlockerMessage == null,
+                canTransfer = device.status != DeviceStatus.REVOKED &&
+                    device.status != DeviceStatus.REJECTED &&
+                    quotaAllowsTransfer &&
+                    eligibleTransferTargets.isNotEmpty(),
+                recoveryBlockerMessage = recoveryBlockerMessage,
+                deleteBlockerMessage = deleteBlockerMessage,
             ),
         )
     }
@@ -575,6 +650,11 @@ class SuspendDeviceUseCase(
                     DomainError(DomainErrorCode.CONFLICT, "Perangkat REVOKED tidak dapat ditangguhkan."),
                 )
             }
+            if (device.status == DeviceStatus.REJECTED) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(DomainErrorCode.CONFLICT, "Perangkat REJECTED tidak dapat ditangguhkan."),
+                )
+            }
             if (device.status == DeviceStatus.SUSPENDED) {
                 return@runInTransaction DomainResult.Failure(
                     DomainError(DomainErrorCode.CONFLICT, "Perangkat sudah berstatus SUSPENDED."),
@@ -678,6 +758,11 @@ class RevokeDeviceUseCase(
             if (device.status == DeviceStatus.REVOKED) {
                 return@runInTransaction DomainResult.Failure(
                     DomainError(DomainErrorCode.CONFLICT, "Perangkat sudah berstatus REVOKED."),
+                )
+            }
+            if (device.status == DeviceStatus.REJECTED) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(DomainErrorCode.CONFLICT, "Perangkat berstatus REJECTED tidak dapat dicabut; gunakan hapus perangkat bila diperlukan."),
                 )
             }
 
@@ -813,11 +898,11 @@ class TransferDeviceUseCase(
                 DomainError(DomainErrorCode.NOT_FOUND, "Perangkat asal tidak ditemukan.", "sourceDeviceInternalId"),
             )
 
-            if (source.status == DeviceStatus.REVOKED) {
+            if (source.status == DeviceStatus.REVOKED || source.status == DeviceStatus.REJECTED) {
                 return@runInTransaction DomainResult.Failure(
                     DomainError(
                         DomainErrorCode.DEVICE_NOT_AUTHORIZED,
-                        "Perangkat asal sudah berstatus REVOKED dan tidak dapat ditransfer lagi.",
+                        "Perangkat asal berstatus ${source.status.name} dan tidak dapat ditransfer.",
                         "sourceDeviceInternalId",
                     ),
                 )
@@ -1015,6 +1100,380 @@ class TransferDeviceUseCase(
                     auditEventId = auditEvent.eventId,
                 ),
             )
+        }
+    }
+}
+
+/**
+ * Memulihkan perangkat berstatus `REVOKED` menjadi `ACTIVE` tanpa QR Request/Response baru (T07-A).
+ *
+ * Mempertahankan seluruh identitas perangkat (`id`, `deviceId`, `productId`, `tenantId`,
+ * `signingPublicKeySpkiB64`) serta riwayat revoke dan `revokedAt` sebelumnya.
+ */
+class RecoverRevokedDeviceUseCase(
+    private val productRepository: ProductRepository,
+    private val tenantRepository: TenantRepository,
+    private val deviceRepository: DeviceRepository,
+    private val subscriptionRepository: SubscriptionRepository,
+    private val planRepository: PlanRepository,
+    private val auditService: AuditService,
+    private val transactionRunner: TransactionRunner,
+    private val clockEpochMs: () -> Long = System::currentTimeMillis,
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+) {
+    suspend operator fun invoke(
+        deviceInternalId: String,
+        reason: String,
+        reauthProof: ReauthenticationProof?,
+    ): DomainResult<Device> {
+        val now = clockEpochMs()
+        val reauthCheck = DeviceRegistryPolicy.requireReauthentication(reauthProof, now, "pemulihan perangkat")
+        if (reauthCheck is DomainResult.Failure) return reauthCheck
+
+        val trimmedReason = when (val res = DeviceRegistryPolicy.requireReason(reason, "pemulihan perangkat")) {
+            is DomainResult.Success -> res.value
+            is DomainResult.Failure -> return res
+        }
+
+        return transactionRunner.runInTransaction {
+            val device = when (val res = deviceRepository.getById(deviceInternalId.trim())) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            } ?: return@runInTransaction DomainResult.Failure(
+                DomainError(DomainErrorCode.NOT_FOUND, "Perangkat tidak ditemukan."),
+            )
+
+            if (device.status != DeviceStatus.REVOKED) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Hanya perangkat berstatus REVOKED yang dapat dipulihkan (status saat ini: ${device.status.name}).",
+                        "status",
+                    ),
+                )
+            }
+
+            val product = when (val res = productRepository.getByProductId(device.productId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            val tenant = when (val res = tenantRepository.getByTenantId(device.tenantId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            val (_, activeTenant) = when (
+                val res = DeviceRegistryPolicy.validateActiveBindingContext(
+                    product = product,
+                    tenant = tenant,
+                    expectedProductId = device.productId,
+                    expectedTenantId = device.tenantId,
+                )
+            ) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+
+            val sameDeviceBindings = when (val res = deviceRepository.getAllByDeviceId(device.deviceId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            val bindingConflict = sameDeviceBindings.firstOrNull { other ->
+                other.id != device.id && (
+                    other.productId != device.productId ||
+                        other.tenantId != device.tenantId ||
+                        other.status == DeviceStatus.ACTIVE
+                    )
+            }
+            if (bindingConflict != null) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        code = DomainErrorCode.BINDING_MISMATCH,
+                        message = "Terdapat konflik binding untuk device_id ${device.deviceId} (${bindingConflict.productId}/${bindingConflict.tenantId}); pemulihan ditolak.",
+                        field = "deviceId",
+                    ),
+                )
+            }
+
+            val activeCount = when (val res = deviceRepository.countActiveByBinding(device.productId, device.tenantId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            val quota = evaluateTenantQuota(
+                tenant = activeTenant,
+                subscriptionRepository = subscriptionRepository,
+                planRepository = planRepository,
+                currentActiveCount = activeCount,
+                projectedActiveCount = activeCount + 1,
+                nowEpochMs = now,
+            ) ?: return@runInTransaction DomainResult.Failure(
+                DomainError(DomainErrorCode.STORAGE_FAILURE, "Gagal membaca data langganan/paket untuk validasi kuota."),
+            )
+
+            val allowedQuota = when (quota) {
+                is DeviceQuotaDecision.Allowed -> quota
+                is DeviceQuotaDecision.Exceeded -> return@runInTransaction DomainResult.Failure(quota.error)
+                is DeviceQuotaDecision.Unavailable -> return@runInTransaction DomainResult.Failure(quota.error)
+            }
+
+            // Pertahankan id, deviceId, productId, tenantId, signingPublicKeySpkiB64, dan revokedAt historis.
+            val recovered = device.copy(
+                status = DeviceStatus.ACTIVE,
+                authorizedAt = now,
+                updatedAt = now,
+            )
+            val updateRes = deviceRepository.update(recovered)
+            if (updateRes is DomainResult.Failure) return@runInTransaction updateRes
+
+            val auditEvent = when (
+                val res = auditService.record(
+                    AuditRecordRequest(
+                        actorType = AuditActorType.ADMIN,
+                        actorId = DeviceAuditActions.ADMIN_ACTOR_ID,
+                        action = DeviceAuditActions.DEVICE_RECOVERED,
+                        entityType = DeviceAuditActions.ENTITY_DEVICES,
+                        entityId = recovered.id,
+                        outcome = AuditOutcome.SUCCESS,
+                        reason = trimmedReason,
+                        metadataJson = DeviceAuditActions.statusChangeMetadataJson(
+                            before = device,
+                            after = recovered,
+                            reauthenticated = true,
+                            activeCount = allowedQuota.projectedActiveCount,
+                            maxDevices = allowedQuota.maxDevices,
+                        ),
+                    ),
+                )
+            ) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+
+            val historyRes = deviceRepository.recordBindingHistory(
+                DeviceBindingHistory(
+                    id = idGenerator(),
+                    deviceIdRef = recovered.id,
+                    relatedDeviceIdRef = null,
+                    action = DeviceBindingAction.REACTIVATED,
+                    previousStatus = DeviceStatus.REVOKED,
+                    newStatus = DeviceStatus.ACTIVE,
+                    reason = trimmedReason,
+                    occurredAt = now,
+                    auditId = auditEvent.id,
+                ),
+            )
+            if (historyRes is DomainResult.Failure) return@runInTransaction historyRes
+
+            DomainResult.Success(recovered)
+        }
+    }
+}
+
+/**
+ * Menolak pendaftaran perangkat berstatus `PENDING` menjadi `REJECTED` (T07-A).
+ */
+class RejectDeviceUseCase(
+    private val productRepository: ProductRepository,
+    private val tenantRepository: TenantRepository,
+    private val deviceRepository: DeviceRepository,
+    private val auditService: AuditService,
+    private val transactionRunner: TransactionRunner,
+    private val clockEpochMs: () -> Long = System::currentTimeMillis,
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+) {
+    suspend operator fun invoke(
+        deviceInternalId: String,
+        reason: String,
+        reauthProof: ReauthenticationProof?,
+    ): DomainResult<Device> {
+        val now = clockEpochMs()
+        val reauthCheck = DeviceRegistryPolicy.requireReauthentication(reauthProof, now, "penolakan perangkat")
+        if (reauthCheck is DomainResult.Failure) return reauthCheck
+
+        val trimmedReason = when (val res = DeviceRegistryPolicy.requireReason(reason, "penolakan perangkat")) {
+            is DomainResult.Success -> res.value
+            is DomainResult.Failure -> return res
+        }
+
+        return transactionRunner.runInTransaction {
+            val device = when (val res = deviceRepository.getById(deviceInternalId.trim())) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            } ?: return@runInTransaction DomainResult.Failure(
+                DomainError(DomainErrorCode.NOT_FOUND, "Perangkat tidak ditemukan."),
+            )
+
+            if (device.status != DeviceStatus.PENDING) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Hanya perangkat berstatus PENDING yang dapat ditolak (status saat ini: ${device.status.name}).",
+                        "status",
+                    ),
+                )
+            }
+
+            val product = when (val res = productRepository.getByProductId(device.productId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            val tenant = when (val res = tenantRepository.getByTenantId(device.tenantId)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            if (product == null ||
+                tenant == null ||
+                tenant.productId != product.productId ||
+                device.tenantId != tenant.tenantId
+            ) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(DomainErrorCode.BINDING_MISMATCH, "Binding produk/tenant perangkat tidak valid."),
+                )
+            }
+
+            val rejected = device.copy(
+                status = DeviceStatus.REJECTED,
+                updatedAt = now,
+            )
+            val updateRes = deviceRepository.update(rejected)
+            if (updateRes is DomainResult.Failure) return@runInTransaction updateRes
+
+            val auditEvent = when (
+                val res = auditService.record(
+                    AuditRecordRequest(
+                        actorType = AuditActorType.ADMIN,
+                        actorId = DeviceAuditActions.ADMIN_ACTOR_ID,
+                        action = DeviceAuditActions.DEVICE_REJECTED,
+                        entityType = DeviceAuditActions.ENTITY_DEVICES,
+                        entityId = rejected.id,
+                        outcome = AuditOutcome.SUCCESS,
+                        reason = trimmedReason,
+                        metadataJson = DeviceAuditActions.statusChangeMetadataJson(
+                            before = device,
+                            after = rejected,
+                            reauthenticated = true,
+                        ),
+                    ),
+                )
+            ) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+
+            val historyRes = deviceRepository.recordBindingHistory(
+                DeviceBindingHistory(
+                    id = idGenerator(),
+                    deviceIdRef = rejected.id,
+                    relatedDeviceIdRef = null,
+                    action = DeviceBindingAction.REJECTED,
+                    previousStatus = DeviceStatus.PENDING,
+                    newStatus = DeviceStatus.REJECTED,
+                    reason = trimmedReason,
+                    occurredAt = now,
+                    auditId = auditEvent.id,
+                ),
+            )
+            if (historyRes is DomainResult.Failure) return@runInTransaction historyRes
+
+            DomainResult.Success(rejected)
+        }
+    }
+}
+
+/**
+ * Menghapus rekaman perangkat berstatus `REJECTED` beserta histori binding miliknya sendiri
+ * secara terkontrol dalam satu transaksi Room, sambil mempertahankan `audit_events` dan entitas lain (T07-A).
+ */
+class DeleteRejectedDeviceUseCase(
+    private val deviceRepository: DeviceRepository,
+    private val licenseRepository: LicenseRepository,
+    private val auditService: AuditService,
+    private val transactionRunner: TransactionRunner,
+    private val clockEpochMs: () -> Long = System::currentTimeMillis,
+) {
+    suspend operator fun invoke(
+        deviceInternalId: String,
+        reason: String,
+        reauthProof: ReauthenticationProof?,
+    ): DomainResult<Device> {
+        val now = clockEpochMs()
+        val reauthCheck = DeviceRegistryPolicy.requireReauthentication(reauthProof, now, "penghapusan perangkat")
+        if (reauthCheck is DomainResult.Failure) return reauthCheck
+
+        val trimmedReason = when (val res = DeviceRegistryPolicy.requireReason(reason, "penghapusan perangkat")) {
+            is DomainResult.Success -> res.value
+            is DomainResult.Failure -> return res
+        }
+
+        return transactionRunner.runInTransaction {
+            val device = when (val res = deviceRepository.getById(deviceInternalId.trim())) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            } ?: return@runInTransaction DomainResult.Failure(
+                DomainError(DomainErrorCode.NOT_FOUND, "Perangkat tidak ditemukan."),
+            )
+
+            if (device.status != DeviceStatus.REJECTED) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Hanya perangkat berstatus REJECTED yang dapat dihapus (status saat ini: ${device.status.name}).",
+                        "status",
+                    ),
+                )
+            }
+
+            val licenseCount = when (val res = licenseRepository.countLicensesForDevice(device.id)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            if (licenseCount > 0) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Perangkat memiliki $licenseCount rekaman lisensi terikat sehingga tidak dapat dihapus.",
+                        "licenseRecords",
+                    ),
+                )
+            }
+
+            val incomingRefs = when (val res = deviceRepository.countIncomingBindingHistoryReferences(device.id)) {
+                is DomainResult.Success -> res.value
+                is DomainResult.Failure -> return@runInTransaction res
+            }
+            if (incomingRefs > 0) {
+                return@runInTransaction DomainResult.Failure(
+                    DomainError(
+                        DomainErrorCode.CONFLICT,
+                        "Perangkat masih dirujuk pada $incomingRefs histori transfer perangkat lain sehingga tidak dapat dihapus.",
+                        "bindingHistory",
+                    ),
+                )
+            }
+
+            val auditRes = auditService.record(
+                AuditRecordRequest(
+                    actorType = AuditActorType.ADMIN,
+                    actorId = DeviceAuditActions.ADMIN_ACTOR_ID,
+                    action = DeviceAuditActions.DEVICE_DELETED,
+                    entityType = DeviceAuditActions.ENTITY_DEVICES,
+                    entityId = device.id,
+                    outcome = AuditOutcome.SUCCESS,
+                    reason = trimmedReason,
+                    metadataJson = DeviceAuditActions.deletedMetadataJson(
+                        device = device,
+                        reason = trimmedReason,
+                    ),
+                ),
+            )
+            if (auditRes is DomainResult.Failure) return@runInTransaction auditRes
+
+            val deleteHistoryRes = deviceRepository.deleteOwnBindingHistory(device.id)
+            if (deleteHistoryRes is DomainResult.Failure) return@runInTransaction deleteHistoryRes
+
+            val deleteDeviceRes = deviceRepository.deleteById(device.id)
+            if (deleteDeviceRes is DomainResult.Failure) return@runInTransaction deleteDeviceRes
+
+            DomainResult.Success(device)
         }
     }
 }

@@ -68,8 +68,10 @@ import com.sumberbarokah.adminapp.domain.service.TransactionRunner
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditQueryFilter
 import com.sumberbarokah.adminapp.domain.usecase.audit.AuditQueryPage
 import com.sumberbarokah.adminapp.domain.usecase.device.AuthorizeDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.DeleteRejectedDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.device.DeviceAuditActions
 import com.sumberbarokah.adminapp.domain.usecase.device.RegisterOrResolveDeviceUseCase
+import com.sumberbarokah.adminapp.domain.usecase.device.RejectDeviceUseCase
 import com.sumberbarokah.adminapp.domain.usecase.qr.BindPosTenantAndDeviceFromQrUseCase
 import com.sumberbarokah.adminapp.domain.usecase.qr.BindPosTenantAndDeviceRequest
 import com.sumberbarokah.adminapp.domain.usecase.qr.IssuePosQrResponseUseCase
@@ -513,6 +515,60 @@ class PosQrTenantDeviceBindingUnitTest {
         assertTrue(env.deviceRepo.devices.isEmpty())
     }
 
+    @Test
+    fun rejectedDevice_staysBlockedOnQrScan_thenDeletedAllowsFreshPendingRegistrationWithSameDeviceId() = runBlocking {
+        val env = BindingTestEnv()
+        env.seedPosProductEnabled()
+        env.seedSecurityKeysAndSubscription(maxDevices = 2)
+
+        // 1. Scan QR awal -> registrasi device PENDING
+        val initialBind = (env.bindUseCase(BindPosTenantAndDeviceRequest(posWire())) as DomainResult.Success).value
+        val rejectedPending = initialBind.device
+        assertEquals(DeviceStatus.PENDING, rejectedPending.status)
+        assertEquals(deviceId1, rejectedPending.deviceId)
+
+        // 2. Tolak perangkat -> status REJECTED
+        val rejected = (env.rejectUseCase(rejectedPending.id, "Perangkat tidak dikenal kasir", validProof()) as DomainResult.Success).value
+        assertEquals(DeviceStatus.REJECTED, rejected.status)
+
+        // 3. Selama masih REJECTED (belum dihapus), inspectBinding & bindUseCase tetap diblokir.
+        val inspectBlocked = env.bindUseCase.inspectBinding(
+            posWire(requestId = reqId2, challengeId = challenge2),
+        )
+        assertEquals(DomainErrorCode.DEVICE_NOT_AUTHORIZED, inspectBlocked.errorOrNull()?.code)
+        val bindBlocked = env.bindUseCase(
+            BindPosTenantAndDeviceRequest(posWire(requestId = reqId2, challengeId = challenge2)),
+        )
+        assertEquals(DomainErrorCode.DEVICE_NOT_AUTHORIZED, bindBlocked.errorOrNull()?.code)
+        assertEquals(DeviceStatus.REJECTED, env.deviceRepo.devices[rejected.id]?.status)
+
+        // 4. Hapus perangkat REJECTED -> record & histori sendiri terhapus, audit DEVICE_DELETED & tenant/langganan tetap utuh.
+        val deletedRes = env.deleteRejectedUseCase(rejected.id, "Dihapus untuk pendaftaran ulang", validProof())
+        assertTrue(deletedRes is DomainResult.Success)
+        assertNull(env.deviceRepo.devices[rejected.id])
+        assertTrue(env.deviceRepo.histories.none { it.deviceIdRef == rejected.id })
+        assertTrue(env.auditRepo.events.any { it.action == DeviceAuditActions.DEVICE_DELETED && it.entityId == rejected.id })
+        assertEquals(1, env.tenantRepo.tenants.size)
+        assertEquals(1, env.subRepo.subs.size)
+
+        // 5. QR Request baru dengan device_id yang sama -> mendaftar bersih sebagai PENDING baru & dapat diotorisasi + diterbitkan lisensi.
+        val reqId3 = "33333333-4444-4555-8666-777777777777"
+        val challenge3 = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { i -> (i + 31).toByte() })
+        val freshWire = posWire(requestId = reqId3, challengeId = challenge3, currentSequence = 0L)
+
+        val freshBind = (env.bindUseCase(BindPosTenantAndDeviceRequest(freshWire)) as DomainResult.Success).value
+        assertEquals(DeviceStatus.PENDING, freshBind.device.status)
+        assertEquals(deviceId1, freshBind.device.deviceId)
+        assertNotEquals(rejected.id, freshBind.device.id)
+        assertTrue(freshBind.canAuthorizeDevice)
+
+        val authorized = (env.authorizeUseCase(freshBind.device.id, "Otorisasi pendaftaran ulang valid", validProof()) as DomainResult.Success).value
+        assertEquals(DeviceStatus.ACTIVE, authorized.status)
+
+        val issued = (env.issueUseCase(freshWire, validProof()) as DomainResult.Success).value
+        assertEquals(1L, issued.payload.sequenceNumber)
+    }
+
     private inner class BindingTestEnv(
         trustedGate: PosTrustedKeyProvisioningGate = object : PosTrustedKeyProvisioningGate {
             override fun verifyTrustedForPos(signingKey: SigningKey): DomainResult<Unit> = DomainResult.Success(Unit)
@@ -612,6 +668,21 @@ class PosQrTenantDeviceBindingUnitTest {
             deviceRepository = deviceRepo,
             subscriptionRepository = subRepo,
             planRepository = planRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            clockEpochMs = { clockNowMs },
+        )
+        val rejectUseCase = RejectDeviceUseCase(
+            productRepository = productRepo,
+            tenantRepository = tenantRepo,
+            deviceRepository = deviceRepo,
+            auditService = auditService,
+            transactionRunner = txRunner,
+            clockEpochMs = { clockNowMs },
+        )
+        val deleteRejectedUseCase = DeleteRejectedDeviceUseCase(
+            deviceRepository = deviceRepo,
+            licenseRepository = licenseRepo,
             auditService = auditService,
             transactionRunner = txRunner,
             clockEpochMs = { clockNowMs },
@@ -879,6 +950,12 @@ class PosQrTenantDeviceBindingUnitTest {
         override fun observeBindingHistoryForDevice(deviceIdRef: String) = flowOf(histories.toList())
         override fun observeAllBindingHistory() = flowOf(histories.toList())
         override suspend fun countBindingHistory() = DomainResult.Success(histories.size)
+        override suspend fun countIncomingBindingHistoryReferences(deviceIdRef: String) =
+            DomainResult.Success(histories.count { it.relatedDeviceIdRef == deviceIdRef && it.deviceIdRef != deviceIdRef })
+        override suspend fun deleteOwnBindingHistory(deviceIdRef: String) =
+            DomainResult.Success(histories.count { it.deviceIdRef == deviceIdRef }.also { histories.removeAll { h -> h.deviceIdRef == deviceIdRef } })
+        override suspend fun deleteById(id: String) =
+            if (devices.remove(id) != null) DomainResult.Success(Unit) else DomainResult.Failure(DomainError(DomainErrorCode.NOT_FOUND, "missing"))
     }
 
     private class InMemorySubscriptionRepo : SubscriptionRepository {
@@ -917,6 +994,8 @@ class PosQrTenantDeviceBindingUnitTest {
             DomainResult.Success(licenses.values.filter { it.productId == productId && it.tenantId == tenantId && it.deviceIdRef == deviceIdRef }.maxOfOrNull { it.licenseSequence } ?: 0L)
         override fun observeAllLicenses() = flowOf(licenses.values.toList())
         override suspend fun countLicenses() = DomainResult.Success(licenses.size)
+        override suspend fun countLicensesForDevice(deviceIdRef: String) =
+            DomainResult.Success(licenses.values.count { it.deviceIdRef == deviceIdRef })
         override suspend fun recordIssuanceRequest(request: IssuanceRequest) = DomainResult.Success(Unit).also { requests["${request.productId}|${request.requestId}"] = request }
         override suspend fun getIssuanceRequest(productId: String, requestId: String) = DomainResult.Success(requests["$productId|$requestId"])
         override fun observeAllIssuanceRequests() = flowOf(requests.values.toList())
