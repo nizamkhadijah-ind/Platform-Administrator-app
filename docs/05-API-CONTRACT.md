@@ -706,3 +706,34 @@ Urutan field canonical wajib:
 - Urutan UI: POS tampilkan QR Request + pairing code → Admin scan dan validasi → operator cocokkan pairing code → Admin tampilkan satu QR Response → POS tempel/pindai response satu kali → aktivasi dan katalog diterapkan sesuai entitlement.
 
 Status: implementasi lintas repository sedang diverifikasi melalui CI dan uji perangkat fisik.
+
+
+### 3.2-A Pemulihan Tenant CLOSED
+
+**ReopenClosedTenant**
+
+Request:
+- tenantId
+- reason (wajib, setelah trim tidak boleh kosong)
+- administratorReauthentication (PIN transient; tidak disimpan/log)
+
+Response:
+- tenantId
+- centralBusinessId
+- productId
+- previousStatus = CLOSED
+- status = ACTIVE
+- reopenedAt
+- auditEventId
+
+Validasi dan aturan:
+- Hanya Admin terautentikasi yang dapat menjalankan use case ini dari Detail Tenant.
+- Hanya menerima tenant yang saat transaksi dibaca masih berstatus CLOSED; status lain menghasilkan CONFLICT.
+- Tidak mengubah tenant_id, centralBusinessId, product_id, customer_model, atau data identitas tenant.
+- PIN salah/lockout, alasan kosong, tenant tidak ditemukan, atau kegagalan audit menggagalkan seluruh mutasi.
+- Update tenant dan pencatatan audit `TENANT_REOPENED` wajib atomik dalam satu transaksi Room; audit menyimpan status sebelum/sesudah, aktor, waktu, dan alasan, tanpa PIN.
+- `ChangeTenantStatus` umum tetap tidak boleh membuka tenant CLOSED.
+- `CreateOrResolveTenantFromProductRequest` dan QR binding wajib menolak tenant CLOSED dengan error domain `TENANT_CLOSED`; QR tidak pernah memicu pemulihan otomatis.
+- Setelah dibuka, QR Request dapat melanjutkan registrasi perangkat hanya jika seluruh validasi perangkat, binding, lisensi, entitlement, dan kuota lulus.
+
+Error: NOT_FOUND, CONFLICT, TENANT_CLOSED, REAUTH_REQUIRED, AUTHENTICATION_FAILED, VALIDATION_ERROR, STORAGE_FAILURE.
