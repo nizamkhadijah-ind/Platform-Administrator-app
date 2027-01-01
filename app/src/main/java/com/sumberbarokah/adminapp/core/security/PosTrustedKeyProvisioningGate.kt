@@ -34,9 +34,9 @@ object PosTrustedKeyProvisioningContract {
     const val REQUIRED_ALGORITHM = "SHA256withECDSA"
     const val REQUIRED_CURVE_LABEL = "ECDSA_P256"
     const val REQUIRED_KEY_FORMAT = "X.509 SPKI"
-    const val POS_RELEASE_PINNED_KEY_ID = "adm-a88d1f1c78ca"
+    const val POS_RELEASE_PINNED_KEY_ID = "adm-5633038704d0"
     const val POS_RELEASE_PINNED_FINGERPRINT_SHA256 =
-        "19aadc59724bf21f7deb03c1ecc6594a0d0435244c2ef7be63bbce109cc01483"
+        "5633038704d00fccc7b2bc2e10789152ce24723caf484f6da92b1eeb4306b145"
     const val SOURCE_OPERATOR_VERIFIED = "OPERATOR_PIN_VERIFIED_POS_PUBLIC_KEY"
 
     fun normalizeSpkiBase64(pemOrBase64: String): String =

@@ -27,7 +27,7 @@ import com.sumberbarokah.adminapp.domain.usecase.product.PosReleaseContractVerif
  *    - Response `POSQR-RES|v2|` (16 field lisensi wajib + 8 field envelope katalog terenkripsi,
  *      tanpa field plaintext `catalog_key_b64`).
  * 5. Signing key aktif Administrator cocok persis dengan identitas key RELEASE POS
- *    (`adm-a88d1f1c78ca`, `SHA256withECDSA`, `X.509 SPKI`, dan fingerprint SHA-256 pinned).
+ *    (`adm-5633038704d0`, `SHA256withECDSA`, `X.509 SPKI`, dan fingerprint SHA-256 pinned).
  */
 class PosV2ReleaseContractVerifier(
     private val posParfumAdapter: ProductAdapter,

@@ -133,7 +133,7 @@ class PosIntegrationAuditFixUnitTest {
         val store = InMemoryAttestationStore()
         val signingService = EcTestSigningService(mapOf(key.keystoreAlias!! to kp))
 
-        // 1. Default kosong wajib fail-closed dan menyebut adm-a88d1f1c78ca.
+        // 1. Default kosong wajib fail-closed dan menyebut adm-5633038704d0.
         val gateBefore = VerifiedPosTrustedKeyProvisioningGate(store, signingService)
         val blocked = gateBefore.verifyTrustedForPos(key) as DomainResult.Failure
         assertEquals(DomainErrorCode.SIGNING_UNAVAILABLE, blocked.error.code)
@@ -280,6 +280,115 @@ class PosIntegrationAuditFixUnitTest {
         assertNull(store.load())
         assertTrue(audit.recorded.any { it.action == RecordPosTrustedKeyAttestationUseCase.AUDIT_ACTION_POS_TRUSTED_KEY_CLEARED })
     }
+
+    @Test
+    fun pinnedPosSpkiSynchronization_acceptsExactFingerprint_rejectsLegacyAttestationAndWrongPublicKeySelfTest() =
+        runBlocking {
+            val newKeyId = "adm-5633038704d0"
+            val newFingerprint = "5633038704d00fccc7b2bc2e10789152ce24723caf484f6da92b1eeb4306b145"
+            val newSpkiB64 =
+                "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBxHlODepqOcHjFPyGeLvpYVnq97k5lyQoqi+O/fZ0MdvC1HXgdLQb+jLtvzs26MHFToufbcFqgyJqEBxLiMZjQ=="
+            val oldKeyId = "adm-a88d1f1c78ca"
+            val oldFingerprint = "19aadc59724bf21f7deb03c1ecc6594a0d0435244c2ef7be63bbce109cc01483"
+
+            assertEquals(newKeyId, PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID)
+            assertEquals(newFingerprint, PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256)
+            assertEquals("SHA256withECDSA", PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM)
+            assertEquals("ECDSA_P256", PosTrustedKeyProvisioningContract.REQUIRED_CURVE_LABEL)
+            assertEquals("X.509 SPKI", PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT)
+
+            // 1. SPKI yang diberikan menghasilkan fingerprint SHA-256 dan key_id deterministik yang tepat.
+            val decodedNewKey = PosQrSignatureVerifier.decodeX509SpkiPublicKey(newSpkiB64)
+            assertTrue(decodedNewKey != null)
+            val computedNewFp = PosQrSignatureVerifier.sha256Hex(decodedNewKey!!.encoded)
+            assertEquals(newFingerprint, computedNewFp)
+            assertEquals(newKeyId, "adm-${computedNewFp.take(12)}")
+
+            val otherKp = generateEcP256KeyPair()
+            val oldKp = generateEcP256KeyPair()
+            val activeNewKey = signingKeyEntity(
+                keyId = newKeyId,
+                fingerprint = newFingerprint,
+                status = SigningKeyStatus.ACTIVE,
+                alias = "recoverable_admin_signing_$newKeyId",
+            )
+            val store = InMemoryAttestationStore()
+            val audit = RecordingAuditService()
+            val keyRepo = InMemorySigningKeyRepo(listOf(activeNewKey))
+            // SigningService memegang private key berbeda (otherKp) sehingga self-test terhadap SPKI baru wajib gagal.
+            val mismatchedSigner = EcTestSigningService(mapOf(activeNewKey.keystoreAlias!! to otherKp))
+            val validProof = ReauthenticationProof(nowMs - 1_000L, nowMs + 60_000L)
+
+            // 2. Attestation lama tidak boleh membuat key baru dianggap terverifikasi dan TIDAK boleh dihapus otomatis.
+            val legacyAttestation = PosTrustedKeyAttestation(
+                keyId = oldKeyId,
+                algorithm = PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM,
+                keyFormat = PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT,
+                publicKeySpkiB64 = spkiB64(oldKp),
+                fingerprintSha256 = oldFingerprint,
+                verifiedAtEpochMs = nowMs - 5_000L,
+            )
+            store.save(legacyAttestation)
+            val gate = VerifiedPosTrustedKeyProvisioningGate(store, mismatchedSigner)
+            val legacyGateResult = gate.verifyTrustedForPos(activeNewKey)
+            assertTrue(legacyGateResult is DomainResult.Failure)
+            assertEquals(DomainErrorCode.SIGNING_UNAVAILABLE, (legacyGateResult as DomainResult.Failure).error.code)
+            assertEquals(legacyAttestation, store.load())
+
+            // 3. Provisioning menolak key_id lama dan fingerprint lama saat key aktif adalah key baru.
+            val recordUseCase = RecordPosTrustedKeyAttestationUseCase(
+                signingKeyRepository = keyRepo,
+                signingService = mismatchedSigner,
+                attestationStore = store,
+                auditService = audit,
+                clockEpochMs = { nowMs },
+            )
+            val oldKeyRejected = recordUseCase(validProof, oldKeyId, newSpkiB64, newFingerprint)
+            assertTrue(oldKeyRejected is DomainResult.Failure)
+            assertEquals(DomainErrorCode.BINDING_MISMATCH, (oldKeyRejected as DomainResult.Failure).error.code)
+
+            val oldFpRejected = recordUseCase(validProof, newKeyId, newSpkiB64, oldFingerprint)
+            assertTrue(oldFpRejected is DomainResult.Failure)
+            assertEquals(DomainErrorCode.BINDING_MISMATCH, (oldFpRejected as DomainResult.Failure).error.code)
+
+            // 3b. Public key dengan SPKI berbeda (baik dengan fingerprint baru maupun fingerprint miliknya) ditolak.
+            val diffSpkiWithNewFp = recordUseCase(validProof, newKeyId, spkiB64(otherKp), newFingerprint)
+            assertTrue(diffSpkiWithNewFp is DomainResult.Failure)
+            assertEquals(DomainErrorCode.BINDING_MISMATCH, (diffSpkiWithNewFp as DomainResult.Failure).error.code)
+
+            val diffSpkiWithOwnFp = recordUseCase(validProof, newKeyId, spkiB64(otherKp), fingerprintHex(otherKp))
+            assertTrue(diffSpkiWithOwnFp is DomainResult.Failure)
+            assertEquals(DomainErrorCode.BINDING_MISMATCH, (diffSpkiWithOwnFp as DomainResult.Failure).error.code)
+
+            // 4. SPKI & fingerprint baru valid namun private key berbeda -> wajib gagal self-test (tidak lolos).
+            val selfTestFailed = recordUseCase(validProof, newKeyId, newSpkiB64, newFingerprint)
+            assertTrue(selfTestFailed is DomainResult.Failure)
+            assertEquals(DomainErrorCode.BINDING_MISMATCH, (selfTestFailed as DomainResult.Failure).error.code)
+            assertTrue(selfTestFailed.error.message.contains("Self-test signature", ignoreCase = true))
+            // Attestation lama tetap utuh karena provisioning baru gagal fail-closed.
+            assertEquals(legacyAttestation, store.load())
+
+            // 5. VerifiedPosTrustedKeyProvisioningGate juga menolak attestation SPKI baru jika self-test gagal.
+            val matchingMetaAttestation = PosTrustedKeyAttestation(
+                keyId = newKeyId,
+                algorithm = PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM,
+                keyFormat = PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT,
+                publicKeySpkiB64 = newSpkiB64,
+                fingerprintSha256 = newFingerprint,
+                verifiedAtEpochMs = nowMs,
+            )
+            store.save(matchingMetaAttestation)
+            val gateSelfTestFail = gate.verifyTrustedForPos(activeNewKey)
+            assertTrue(gateSelfTestFail is DomainResult.Failure)
+            assertEquals(DomainErrorCode.SIGNING_UNAVAILABLE, (gateSelfTestFail as DomainResult.Failure).error.code)
+
+            // 6. Signing key tidak aktif (PENDING, RETIRED, REVOKED) wajib tetap ditolak.
+            for (inactiveStatus in listOf(SigningKeyStatus.PENDING, SigningKeyStatus.RETIRED, SigningKeyStatus.REVOKED)) {
+                val inactiveRes = gate.verifyTrustedForPos(activeNewKey.copy(status = inactiveStatus))
+                assertTrue("Status $inactiveStatus must be rejected", inactiveRes is DomainResult.Failure)
+                assertEquals(DomainErrorCode.SIGNING_UNAVAILABLE, (inactiveRes as DomainResult.Failure).error.code)
+            }
+        }
 
     @Test
     fun productRegistryPolicy_gatesPosByPrerequisites_andKeepsLaundryLocked() {

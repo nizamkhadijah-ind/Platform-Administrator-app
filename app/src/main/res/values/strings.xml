@@ -184,7 +184,7 @@
     <string name="product_laundry_qr_unavailable_title">Integrasi QR belum tersedia</string>
     <string name="product_laundry_qr_unavailable_body">Adapter Laundry berstatus DISABLED_PENDING_CONTRACT. Penerbitan QR dan rekonsiliasi kredit Laundry tidak tersedia sampai kontrak diverifikasi.</string>
     <string name="product_qr_not_ready_title">Integrasi POS belum siap aktif</string>
-    <string name="product_pos_qr_pending_body">POS_PARFUM hanya dapat diaktifkan bila seluruh prasyarat lulus: kontrak QR RELEASE Pos-parfum-refil terverifikasi, adapter pos_parfum aktif, signing key aktif tersedia di Keystore, dan public key Admin yang ditanam di POS (build RELEASE masih menanam adm-a88d1f1c78ca, SHA256withECDSA, X.509 SPKI) cocok dengan key aktif Administrator.</string>
+    <string name="product_pos_qr_pending_body">POS_PARFUM hanya dapat diaktifkan bila seluruh prasyarat lulus: kontrak QR RELEASE Pos-parfum-refil terverifikasi, adapter pos_parfum aktif, signing key aktif tersedia di Keystore, dan public key Admin yang ditanam di POS (build RELEASE menanam adm-5633038704d0, SHA256withECDSA, X.509 SPKI) cocok dengan key aktif Administrator.</string>
     <string name="product_pos_prereq_section_title">Prasyarat Aktivasi Integrasi POS v2</string>
     <string name="product_pos_prereq_ready_title">Semua prasyarat integrasi POS terpenuhi</string>
     <string name="product_pos_prereq_ready_body">Status produk dan status integrasi adapter tetap terpisah. Ubah versi kontrak ke POSQR-V2 dan aktifkan adapter dengan alasan audit melalui tombol di bawah.</string>

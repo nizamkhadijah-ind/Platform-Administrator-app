@@ -1,5 +1,6 @@
 package com.sumberbarokah.adminapp.domain.usecase.product
 
+import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningContract
 import com.sumberbarokah.adminapp.domain.model.DomainError
 import com.sumberbarokah.adminapp.domain.model.DomainErrorCode
 import com.sumberbarokah.adminapp.domain.model.DomainResult
@@ -57,7 +58,7 @@ class UnverifiedPosReleaseContractVerifier(
         const val DEFAULT_UNVERIFIED_REASON =
             "Interoperabilitas kontrak QR RELEASE pada repository pasangan Pos-parfum-refil " +
                 "(CreateQrLicenseRequestUseCase, PosQrDeviceKeyStore, catalogMetadataProvider, " +
-                "dan pinning adm-a88d1f1c78ca) belum diverifikasi."
+                "dan pinning ${PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID}) belum diverifikasi."
     }
 }
 
@@ -215,7 +216,7 @@ object ProductRegistryPolicy {
                     DomainError(
                         code = DomainErrorCode.ADAPTER_UNAVAILABLE,
                         message = prereq.blockerDetail
-                            ?: "Trusted public key POS belum cocok dengan signing key aktif Administrator. Periksa pinning adm-a88d1f1c78ca / rebuild POS.",
+                            ?: "Trusted public key POS belum cocok dengan signing key aktif Administrator. Periksa pinning ${PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID} / rebuild POS.",
                         field = "integrationStatus",
                     ),
                 )

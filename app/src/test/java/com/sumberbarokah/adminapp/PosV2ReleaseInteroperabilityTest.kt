@@ -133,8 +133,13 @@ class PosV2ReleaseInteroperabilityTest {
     private val challenge1 = b64Url(ByteArray(32) { i -> (i + 7).toByte() })
     private val challenge2 = b64Url(ByteArray(32) { i -> (i + 19).toByte() })
 
-    private val pinnedKeyId = "adm-a88d1f1c78ca"
+    private val pinnedKeyId = "adm-5633038704d0"
     private val pinnedFingerprintLower =
+        "5633038704d00fccc7b2bc2e10789152ce24723caf484f6da92b1eeb4306b145"
+    private val pinnedPublicKeySpkiB64 =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBxHlODepqOcHjFPyGeLvpYVnq97k5lyQoqi+O/fZ0MdvC1HXgdLQb+jLtvzs26MHFToufbcFqgyJqEBxLiMZjQ=="
+    private val legacyKeyId = "adm-a88d1f1c78ca"
+    private val legacyFingerprintLower =
         "19aadc59724bf21f7deb03c1ecc6594a0d0435244c2ef7be63bbce109cc01483"
 
     @Test
@@ -342,6 +347,16 @@ class PosV2ReleaseInteroperabilityTest {
     fun posV2ReleaseContractVerifier_enforcesProtocolAdapterWireInvariantsAndPinnedKey() {
         assertEquals(pinnedKeyId, PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_KEY_ID)
         assertEquals(pinnedFingerprintLower, PosTrustedKeyProvisioningContract.POS_RELEASE_PINNED_FINGERPRINT_SHA256)
+        assertEquals("SHA256withECDSA", PosTrustedKeyProvisioningContract.REQUIRED_ALGORITHM)
+        assertEquals("ECDSA_P256", PosTrustedKeyProvisioningContract.REQUIRED_CURVE_LABEL)
+        assertEquals("X.509 SPKI", PosTrustedKeyProvisioningContract.REQUIRED_KEY_FORMAT)
+
+        // SPKI Base64 yang diberikan wajib valid EC P-256 dan menghasilkan fingerprint serta key_id persis.
+        val decodedSpki = KeyFactory.getInstance("EC")
+            .generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(pinnedPublicKeySpkiB64)))
+        val computedFp = sha256HexLower(decodedSpki.encoded)
+        assertEquals(pinnedFingerprintLower, computedFp)
+        assertEquals(pinnedKeyId, "adm-${computedFp.take(12)}")
 
         val enabledAdapter = PosParfumAdapter(
             posTrustedKeyProvisioningGate = object : PosTrustedKeyProvisioningGate {
@@ -397,9 +412,20 @@ class PosV2ReleaseInteroperabilityTest {
         assertFalse(verifier.verify(validProduct.copy(currentContractVersion = "PENDING_VERIFICATION"), pinnedActiveKey).verified)
         assertFalse(verifier.verify(validProduct.copy(currentContractVersion = "v1"), pinnedActiveKey).verified)
 
-        // Tolak active key null, RETIRED, key_id salah, atau fingerprint salah.
+        // Tolak active key null, tidak aktif, role salah, key_id lama/salah, atau fingerprint lama/salah.
         assertFalse(verifier.verify(validProduct, null).verified)
+        assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(status = SigningKeyStatus.PENDING)).verified)
         assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(status = SigningKeyStatus.RETIRED)).verified)
+        assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(status = SigningKeyStatus.REVOKED)).verified)
+        assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(keyRole = SigningKeyRole.ROOT_AUTHORITY)).verified)
+        assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(keyId = legacyKeyId)).verified)
+        assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(publicKeyFingerprint = legacyFingerprintLower)).verified)
+        assertFalse(
+            verifier.verify(
+                validProduct,
+                pinnedActiveKey.copy(keyId = legacyKeyId, publicKeyFingerprint = legacyFingerprintLower),
+            ).verified,
+        )
         assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(keyId = "adm-other-key")).verified)
         assertFalse(verifier.verify(validProduct, pinnedActiveKey.copy(publicKeyFingerprint = "a".repeat(64))).verified)
     }
