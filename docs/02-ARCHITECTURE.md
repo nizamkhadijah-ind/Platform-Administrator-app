@@ -128,12 +128,12 @@ Room adalah sumber data utama. Skema rinci ada di docs/03-DATABASE-SCHEMA.md.
 
 Hierarki:
 - Root Signing Key: offline, tidak disimpan di database/perangkat operasional.
-- Administrator Signing Key: dibuat pada perangkat Admin App dan dilindungi Android Keystore.
+- Administrator Signing Key recoverable: keypair ECDSA P-256 dibuat sebagai key software yang dapat diekspor secara terbatas; private key PKCS#8 disimpan terenkripsi AES-256-GCM dan kunci pembungkus lokalnya dilindungi Android Keystore. Kunci legacy tetap non-exportable di Android Keystore.
 - Product Verification Public Key: dipakai aplikasi produk untuk verifikasi.
 
-Private key tidak pernah disimpan plaintext di Room, DataStore, SharedPreferences, log, backup database (`SBADM-BKP`), atau QR. Database hanya menyimpan `key_id`, metadata publik, status, fingerprint, dan sertifikat/otorisasi publik. Private key Admin recoverable (ECDSA P-256, PKCS#8) disimpan terenkripsi lokal (AES-256-GCM) menggunakan kunci pembungkus lokal di Android Keystore (`RecoverableSigningKeyStore`). Identitas `key_id` diturunkan secara deterministik: `adm-` + 12 karakter pertama fingerprint SHA-256 lowercase dari byte X.509 SPKI.
+Private key tidak pernah disimpan plaintext di Room, DataStore, SharedPreferences, log, backup database (`SBADM-BKP`), atau QR. Database hanya menyimpan `key_id`, metadata publik, status, fingerprint, dan sertifikat/otorisasi publik. Untuk kunci recoverable, keypair ECDSA P-256 dibuat melalui JCA sebagai key software; private key PKCS#8 dienkripsi lokal dengan AES-256-GCM menggunakan kunci pembungkus yang dilindungi Android Keystore (`RecoverableSigningKeyStore`). Android Keystore melindungi kunci pembungkus, bukan menyimpan private key recoverable secara langsung. Identitas `key_id` diturunkan deterministik: `adm-` + 12 karakter pertama fingerprint SHA-256 lowercase dari byte X.509 SPKI.
 
-Private key hanya boleh keluar dari perangkat di dalam payload cadangan kunci terenkripsi dan terautentikasi (`SBADM-KEY`, Argon2id + AES-256-GCM) yang diekspor pemilik melalui SAF. Kunci legacy non-exportable (`admin_signing_*`) tetap dipertahankan tanpa penghapusan atau migrasi diam-diam dan ditandai belum memiliki cadangan yang dapat dipulihkan.
+Private key recoverable hanya boleh keluar dari perangkat di dalam payload cadangan kunci terenkripsi dan terautentikasi (`SBADM-KEY`, Argon2id + AES-256-GCM) yang diekspor pemilik melalui SAF. Kunci legacy non-exportable (`admin_signing_*`) tetap dipertahankan tanpa penghapusan atau migrasi diam-diam dan tidak dapat diekspor melalui `SBADM-KEY`.
 
 Pemulihan identitas Admin yang sama dilakukan dari file `SBADM-KEY` melalui validasi header/versi, dekripsi GCM/AAD, validasi PKCS#8 & SPKI, challenge sign/verify, pencocokan ulang fingerprint & `key_id`, reauth PIN, dan konfirmasi eksplisit sebelum mengganti key aktif. Pembuatan/rotasi key baru menghasilkan identitas baru; jika tidak ada cadangan kunci lama, recovery membuat key administrator baru dan tetap mengikuti alur Root authorization. Autentikasi ulang diperlukan sebelum verifikasi pembayaran, penerbitan lisensi, revoke, export backup, dan recovery.
 
@@ -169,7 +169,7 @@ Request expired/replay, salah produk/tenant/device ditolak. Request yang sama ti
 
 MVP mendukung backup manual terenkripsi ke file yang dapat dipindahkan. Validasi format, versi schema, ukuran, integritas, dan kelengkapan sebelum restore. Restore berjalan dalam maintenance mode. Jangan menimpa database aktif sebelum backup lolos validasi.
 
-Backup database (`SBADM-BKP`) tidak menyertakan private signing key. Untuk memindahkan/memulihkan identitas Administrator Signing Key yang sama antarinstalasi atau perangkat, gunakan fitur cadangan kunci terenkripsi terpisah (`SBADM-KEY`, Argon2id + AES-256-GCM) melalui SAF. Jika pemilik tidak memiliki cadangan kunci lama, perangkat baru membuat Administrator Signing Key recoverable baru (yang mewajibkan pembaruan pin public key pada POS dan/atau otorisasi Root Key offline sesuai protokol).
+Backup database (`SBADM-BKP`) tidak menyertakan private signing key. Untuk memindahkan/memulihkan identitas Administrator Signing Key yang sama antarinstalasi atau perangkat, gunakan fitur cadangan kunci terenkripsi terpisah (`SBADM-KEY`, Argon2id + AES-256-GCM) melalui SAF. Jika pemilik tidak memiliki cadangan kunci recoverable yang valid, perangkat baru membuat Administrator Signing Key recoverable baru. Identitas baru memerlukan pembaruan pin public key pada aplikasi POS dan Root authorization untuk aktivasi otoritas baru; Root authorization tetap fail-closed sampai protokol resmi tersedia.
 
 Format kedua jenis backup harus versioned dan menggunakan authenticated encryption (AES-256-GCM) dengan kunci turunan password backup (Argon2id), salt, nonce acak, serta parameter KDF yang tersimpan di envelope. Password tidak disimpan. Backup tidak boleh bergantung pada Keystore perangkat lama.
 
