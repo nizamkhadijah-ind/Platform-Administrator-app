@@ -260,7 +260,7 @@ class IssuePosQrResponseUseCase(
                 ),
             )
         }
-        if (parsed.protocol != QrProtocol.POS_V2 ||
+        if ((parsed.protocol != QrProtocol.POS_V2 && parsed.protocol != QrProtocol.POS_V3) ||
             parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
             parsed.requestEcdhPublicKeySpkiB64.isNullOrBlank() ||
             parsed.catalogVersion.isNullOrBlank() ||
@@ -269,7 +269,7 @@ class IssuePosQrResponseUseCase(
             return DomainResult.Failure(
                 com.sumberbarokah.adminapp.domain.model.DomainError(
                     code = com.sumberbarokah.adminapp.domain.model.DomainErrorCode.VALIDATION_ERROR,
-                    message = "QR Request POS v2 tidak memuat metadata envelope yang lengkap.",
+                    message = "QR Request POS v2/v3 tidak memuat metadata envelope yang lengkap.",
                 ),
             )
         }

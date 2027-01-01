@@ -453,7 +453,7 @@ private fun PosPrerequisitesCard(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             PrerequisiteCheckRow(
-                label = "Adapter pos_parfum aktif (mendukung POS_V2)",
+                label = "Adapter pos_parfum aktif (mendukung POS_V2 & POS_V3)",
                 passed = prerequisites.adapterRegisteredAndEnabled,
             )
             PrerequisiteCheckRow(

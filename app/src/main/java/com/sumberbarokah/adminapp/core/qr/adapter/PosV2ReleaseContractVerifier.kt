@@ -1,9 +1,11 @@
 package com.sumberbarokah.adminapp.core.qr.adapter
 
+import com.sumberbarokah.adminapp.core.qr.Base45Codec
 import com.sumberbarokah.adminapp.core.qr.PosCatalogKeyEnvelopeCodec
 import com.sumberbarokah.adminapp.core.qr.PosQrResponseCodec
 import com.sumberbarokah.adminapp.core.qr.PosV2QrParser
 import com.sumberbarokah.adminapp.core.qr.QrProtocol
+import com.sumberbarokah.adminapp.core.qr.ZlibTransportCodec
 import com.sumberbarokah.adminapp.core.security.PosTrustedKeyProvisioningContract
 import com.sumberbarokah.adminapp.domain.model.IntegrationStatus
 import com.sumberbarokah.adminapp.domain.model.PlatformProductIds
@@ -55,10 +57,11 @@ class PosV2ReleaseContractVerifier(
         if (posParfumAdapter.productId != PlatformProductIds.POS_PARFUM ||
             posParfumAdapter.adapterKey != PosParfumAdapter.ADAPTER_KEY ||
             posParfumAdapter.integrationStatus != IntegrationStatus.ENABLED ||
-            QrProtocol.POS_V2 !in posParfumAdapter.supportedProtocols
+            QrProtocol.POS_V2 !in posParfumAdapter.supportedProtocols ||
+            QrProtocol.POS_V3 !in posParfumAdapter.supportedProtocols
         ) {
             return rejected(
-                "Adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif atau belum mendukung protokol ${QrProtocol.POS_V2.name}.",
+                "Adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif atau belum mendukung protokol ${QrProtocol.POS_V2.name} dan ${QrProtocol.POS_V3.name}.",
             )
         }
 
@@ -113,6 +116,12 @@ class PosV2ReleaseContractVerifier(
     private fun checkWireContractInvariants(): String? = when {
         QrProtocol.POS_V2.wirePrefix != EXPECTED_REQ_V2_PREFIX ->
             "Prefix wire request POS v2 tidak cocok dengan kontrak ($EXPECTED_REQ_V2_PREFIX)."
+        QrProtocol.POS_V3.wirePrefix != EXPECTED_REQ_V3_PREFIX ->
+            "Prefix wire request POS v3 tidak cocok dengan kontrak ($EXPECTED_REQ_V3_PREFIX)."
+        Base45Codec.ALPHABET != EXPECTED_BASE45_ALPHABET ->
+            "Alfabet Base45 RFC 9285 POS v3 tidak cocok dengan kontrak."
+        ZlibTransportCodec.MAX_DECOMPRESSED_BYTES != EXPECTED_ZLIB_MAX_DECOMPRESSED_BYTES ->
+            "Batas ukuran dekompresi ZLIB POS v3 wajib $EXPECTED_ZLIB_MAX_DECOMPRESSED_BYTES byte."
         PosV2QrParser.EXPECTED_FIELD_ORDER.size != EXPECTED_REQ_V2_FIELD_COUNT ->
             "Jumlah field canonical request POS v2 wajib $EXPECTED_REQ_V2_FIELD_COUNT."
         PosV2QrParser.SIGNED_FIELD_COUNT != EXPECTED_REQ_V2_SIGNED_FIELD_COUNT ->
@@ -148,6 +157,9 @@ class PosV2ReleaseContractVerifier(
         val SUPPORTED_CONTRACT_VERSIONS: Set<String> = setOf("POSQR-V2", "v2")
 
         private const val EXPECTED_REQ_V2_PREFIX = "POSQR-REQ|v2|"
+        private const val EXPECTED_REQ_V3_PREFIX = "POSQR3:"
+        private const val EXPECTED_BASE45_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+        private const val EXPECTED_ZLIB_MAX_DECOMPRESSED_BYTES = 4_096
         private const val EXPECTED_REQ_V2_FIELD_COUNT = 18
         private const val EXPECTED_REQ_V2_SIGNED_FIELD_COUNT = 17
         private const val EXPECTED_PAIRING_DOMAIN = "POS-PARFUM-PAIRING-V2\n"

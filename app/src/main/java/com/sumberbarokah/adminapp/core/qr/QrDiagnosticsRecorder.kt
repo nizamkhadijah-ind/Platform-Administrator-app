@@ -909,7 +909,7 @@ class QrDiagnosticsRecorder(
         private const val MAX_TEXT_LENGTH = 260
 
         private val SENSITIVE_WIRE_PREFIX_REGEX =
-            Regex("(?:POSQR-REQ|POSQR-RES|SBQR-REQ|SBQR-RES)\\|[^\\s]*", RegexOption.IGNORE_CASE)
+            Regex("(?:(?:POSQR-REQ|POSQR-RES|SBQR-REQ|SBQR-RES)\\|[^\\s]*|POSQR3:[0-9A-Z $%*+\\-./:]+)", RegexOption.IGNORE_CASE)
         private val LONG_TOKEN_REGEX =
             Regex("\\b[A-Za-z0-9+/_-]{24,}(?:={0,2})")
         private val UUID_REGEX =

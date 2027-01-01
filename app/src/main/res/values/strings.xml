@@ -347,7 +347,7 @@
     <string name="qr_scanner_offline_boundary_badge">Pemindaian offline • Validasi bertahap &amp; fail-closed</string>
     <string name="qr_camera_unavailable_body">Kamera perangkat tidak tersedia atau gagal dibuka.</string>
     <string name="qr_viewfinder_title">Arahkan Kamera ke QR Request</string>
-    <string name="qr_viewfinder_subtitle">Mendukung protokol POS (POSQR-REQ|v2|) dan Laundry (SBQR-REQ|v1|) secara offline.</string>
+    <string name="qr_viewfinder_subtitle">Mendukung protokol POS (POSQR3: / POSQR-REQ|v2|) dan Laundry (SBQR-REQ|v1|) secara offline.</string>
     <string name="qr_camera_initializing">Menyiapkan kamera…</string>
     <string name="qr_processing_payload">Memvalidasi payload QR…</string>
     <string name="qr_permission_required_title">Izin Kamera Diperlukan</string>

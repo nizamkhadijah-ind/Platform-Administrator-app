@@ -54,14 +54,21 @@ object QrModule {
 
     @Provides
     @Singleton
+    fun providePosV3QrParser(posV2QrParser: PosV2QrParser): PosV3QrParser =
+        PosV3QrParser(posV2QrParser)
+
+    @Provides
+    @Singleton
     fun provideMultiProductQrParser(
         laundryQrParser: LaundryQrParser,
         posLegacyQrParser: PosLegacyQrParser,
         posV2QrParser: PosV2QrParser,
+        posV3QrParser: PosV3QrParser,
     ): MultiProductQrParser = MultiProductQrParser(
         laundryParser = laundryQrParser,
         posLegacyParser = posLegacyQrParser,
         posV2Parser = posV2QrParser,
+        posV3Parser = posV3QrParser,
     )
 
     @Provides

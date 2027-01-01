@@ -457,7 +457,7 @@ class BindPosTenantAndDeviceFromQrUseCase(
             is QrParseOutcome.Valid -> outcome.request
         }
 
-        if (parsed.protocol != QrProtocol.POS_V2 ||
+        if ((parsed.protocol != QrProtocol.POS_V2 && parsed.protocol != QrProtocol.POS_V3) ||
             parsed.canonicalProductId != PlatformProductIds.POS_PARFUM ||
             parsed.deviceSigningPublicKeySpkiB64.isNullOrBlank() ||
             parsed.deviceSigningKeyFingerprintSha256.isNullOrBlank() ||
@@ -468,7 +468,7 @@ class BindPosTenantAndDeviceFromQrUseCase(
             return DomainResult.Failure(
                 DomainError(
                     code = DomainErrorCode.ADAPTER_UNAVAILABLE,
-                    message = "Registrasi perangkat hanya menerima QR POS v2 dengan identitas perangkat terverifikasi.",
+                    message = "Registrasi perangkat hanya menerima QR POS v2/v3 dengan identitas perangkat terverifikasi.",
                     field = "deviceSigningKey",
                 ),
             )

@@ -77,7 +77,8 @@ object ProductModule {
     ): PosActivationPrerequisiteEvaluator = PosActivationPrerequisiteEvaluator { product ->
         val adapterMatches = product.adapterKey == PosParfumAdapter.ADAPTER_KEY &&
             posParfumAdapter.integrationStatus == IntegrationStatus.ENABLED &&
-            QrProtocol.POS_V2 in posParfumAdapter.supportedProtocols
+            QrProtocol.POS_V2 in posParfumAdapter.supportedProtocols &&
+            QrProtocol.POS_V3 in posParfumAdapter.supportedProtocols
         val activeKey = when (
             val res = signingKeyRepository.getByStatus(com.sumberbarokah.adminapp.domain.model.SigningKeyStatus.ACTIVE)
         ) {
@@ -97,7 +98,7 @@ object ProductModule {
         val contractStatus = posReleaseContractVerifier.verify(product = product, activeSigningKey = activeKey)
         val blockers = buildList {
             if (!adapterMatches) {
-                add("adapter_key (${product.adapterKey}) atau status adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif mendukung POS_V2.")
+                add("adapter_key (${product.adapterKey}) atau status adapter ${PosParfumAdapter.ADAPTER_KEY} belum aktif mendukung POS_V2/POS_V3.")
             }
             if (!activeKeyAvailable) {
                 add("Signing key aktif Administrator belum tersedia di Android Keystore.")

@@ -120,7 +120,7 @@ class ParseQrRequestUseCase(
         PlatformProductIds.LAUNDRY_MANAGEMENT ->
             "Adapter LAUNDRY_MANAGEMENT tetap DISABLED_PENDING_CONTRACT dan signing tetap nonaktif. Belum ada mutasi tenant, device, atau QR Response."
         PlatformProductIds.POS_PARFUM ->
-            "Protokol POS_PARFUM terdeteksi. Request v2 harus lolos verifikasi tanda tangan perangkat, kesiapan produk, trusted key, dan kode pencocokan sebelum binding atau penerbitan respons."
+            "Protokol POS_PARFUM terdeteksi. Request v2/v3 harus lolos verifikasi tanda tangan perangkat, kesiapan produk, trusted key, dan kode pencocokan sebelum binding atau penerbitan respons."
         else ->
             "Validasi offline dijalankan secara bertahap dan fail-closed tanpa mengaktifkan adapter atau signing sebelum seluruh prasyarat lolos."
     }

@@ -17,6 +17,11 @@ enum class QrProtocol(
         schemaVersion = "v2",
         wirePrefix = "POSQR-REQ|v2|",
     ),
+    POS_V3(
+        prefixToken = "POSQR3",
+        schemaVersion = "v2",
+        wirePrefix = "POSQR3:",
+    ),
     LAUNDRY_V1(
         prefixToken = "SBQR-REQ",
         schemaVersion = "v1",

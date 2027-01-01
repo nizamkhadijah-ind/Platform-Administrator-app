@@ -44,7 +44,8 @@ class PosParfumAdapter(
     override val productId: String = PlatformProductIds.POS_PARFUM
     override val adapterKey: String = ADAPTER_KEY
     override val protocol: QrProtocol = QrProtocol.POS_LEGACY_V1
-    override val supportedProtocols: Set<QrProtocol> = setOf(QrProtocol.POS_LEGACY_V1, QrProtocol.POS_V2)
+    override val supportedProtocols: Set<QrProtocol> =
+        setOf(QrProtocol.POS_LEGACY_V1, QrProtocol.POS_V2, QrProtocol.POS_V3)
     override val integrationStatus: IntegrationStatus = IntegrationStatus.ENABLED
 
     override fun validateProductBinding(product: Product, tenant: Tenant): DomainResult<Unit> {
@@ -101,7 +102,7 @@ class PosParfumAdapter(
             "request_type" to request.requestType,
             "current_sequence" to request.currentSequence.toString(),
         )
-        if (request.protocol == QrProtocol.POS_V2) {
+        if (request.protocol == QrProtocol.POS_V2 || request.protocol == QrProtocol.POS_V3) {
             requestFields += listOf(
                 "device_signing_public_key_spki_b64" to requireNotNull(request.deviceSigningPublicKeySpkiB64),
                 "device_signing_key_fingerprint_sha256" to requireNotNull(request.deviceSigningKeyFingerprintSha256),

@@ -13,7 +13,7 @@ import java.security.spec.ECParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
-/** Strict POS request v2 parser: validates the device proof before any binding or issuance. */
+/** Strict POS request v2/v3 canonical parser: validates the device proof before any binding or issuance. */
 class PosV2QrParser(private val clock: QrClock) {
     fun parse(rawWire: String): QrParseOutcome {
         if (!rawWire.startsWith(QrProtocol.POS_V2.wirePrefix)) {
@@ -23,6 +23,16 @@ class PosV2QrParser(private val clock: QrClock) {
         val payload = when (val decoded = LengthPrefixedUtf8Codec.decodeStrictUnpaddedBase64Url(encoded)) {
             is LengthPrefixedUtf8Codec.CodecResult.Success -> decoded.value
             is LengthPrefixedUtf8Codec.CodecResult.Failure -> return invalid(decoded.reason)
+        }
+        return parseCanonicalPayload(payload = payload, protocol = QrProtocol.POS_V2)
+    }
+
+    fun parseCanonicalPayload(
+        payload: ByteArray,
+        protocol: QrProtocol = QrProtocol.POS_V2,
+    ): QrParseOutcome {
+        if (protocol != QrProtocol.POS_V2 && protocol != QrProtocol.POS_V3) {
+            return invalid("Protokol target parser POS tidak valid.")
         }
         val fields = when (val decoded = LengthPrefixedUtf8Codec.decodeOrderedFields(payload)) {
             is LengthPrefixedUtf8Codec.CodecResult.Success -> decoded.value
@@ -60,7 +70,7 @@ class PosV2QrParser(private val clock: QrClock) {
             }
             if (productId != PosLegacyQrParser.POS_WIRE_PRODUCT_ID &&
                 productId != PlatformProductIds.POS_PARFUM
-            ) return invalid("Produk pada QR POS v2 tidak dikenal.", QrValidationStatus.UNKNOWN_PRODUCT, DomainErrorCode.NOT_FOUND)
+            ) return invalid("Produk pada QR POS tidak dikenal.", QrValidationStatus.UNKNOWN_PRODUCT, DomainErrorCode.NOT_FOUND)
             val challenge = decodeB64(challengeId, 64)
             if (challenge.size != LaundryQrParser.CHALLENGE_BYTE_LENGTH) return invalid("challenge_id harus 32 byte.")
             if (deviceId.isBlank() || deviceId.any { it.isWhitespace() || it.isISOControl() } || deviceFingerprint.isBlank()) {
@@ -73,7 +83,7 @@ class PosV2QrParser(private val clock: QrClock) {
             val sequence = LaundryQrParser.parseStrictNonNegativeLong(sequenceRaw)
                 ?: return invalid("current_sequence tidak valid.")
             if (expiresAt <= issuedAt || expiresAt - issuedAt > LaundryQrParser.MAX_TTL_MS) {
-                return invalid("Rentang masa berlaku QR POS v2 tidak valid.")
+                return invalid("Rentang masa berlaku QR POS tidak valid.")
             }
 
             val signingSpki = decodeB64(signingSpkiText, 1024)
@@ -90,7 +100,7 @@ class PosV2QrParser(private val clock: QrClock) {
 
             if (catalogVersion.length > 128 || catalogVersion.any { it.isWhitespace() || it.isISOControl() } ||
                 !catalogAssetSha256.matches(Regex("[0-9a-f]{64}"))
-            ) return invalid("Metadata katalog pada QR POS v2 tidak valid.")
+            ) return invalid("Metadata katalog pada QR POS tidak valid.")
             val baseFields = fields.take(16).map { it.key to it.value }
             val pairingInput = PAIRING_DOMAIN.toByteArray(StandardCharsets.UTF_8) +
                 LengthPrefixedUtf8Codec.encodeOrderedFields(baseFields)
@@ -116,7 +126,7 @@ class PosV2QrParser(private val clock: QrClock) {
 
             val canonicalProductId = PlatformProductIds.POS_PARFUM
             val safeSummary = QrSafeSummary(
-                protocol = QrProtocol.POS_V2,
+                protocol = protocol,
                 schemaVersion = schema,
                 wireProductId = productId,
                 canonicalProductId = canonicalProductId,
@@ -139,7 +149,7 @@ class PosV2QrParser(private val clock: QrClock) {
             }
             QrParseOutcome.Valid(
                 ParsedQrRequest(
-                    protocol = QrProtocol.POS_V2,
+                    protocol = protocol,
                     schemaVersion = schema,
                     requestId = requestId,
                     challengeId = challengeId,
@@ -162,7 +172,7 @@ class PosV2QrParser(private val clock: QrClock) {
                 ),
             )
         } catch (_: Exception) {
-            invalid("Payload QR POS v2 rusak atau tidak sesuai kontrak.")
+            invalid("Payload QR POS rusak atau tidak sesuai kontrak.")
         }
     }
 
