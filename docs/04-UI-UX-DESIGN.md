@@ -159,6 +159,7 @@ Standar pemetaan label status bahasa Indonesia pada lapisan presentasi (enum int
 | `VERIFIED` | Terverifikasi |
 | `REJECTED` | Ditolak |
 | `VOIDED` | Dibatalkan |
+| `REACTIVATED` | Dipulihkan |
 
 Beranda mendukung state: loading awal, refresh berlangsung (`LinearProgressIndicator` tanpa menyembunyikan data sebelumnya), data kosong, data tersedia, dan error/kegagalan database dengan tombol `Coba Lagi`. Beranda hanya menampilkan ringkasan dan tautan dari database lokal.
 
@@ -207,17 +208,37 @@ Jangan menampilkan panel kredit untuk pelanggan umum Laundry. Jangan menampilkan
 ### 4.5 Device Registry
 
     Perangkat
-    [Cari device / tenant]
-    Filter: [Produk] [Status]
-    Device ID pendek | Tenant | Status
+    [Cari device / tenant / produk]
+    Filter Produk: [Semua] [POS_PARFUM] ...
+    Filter Status: [Semua] [Menunggu] [Aktif] [Ditangguhkan] [Ditolak] [Dicabut]
+    Device ID / Label | Produk · Tenant | Status
     Detail:
-      Product / Tenant / Device ID
+      Product / Tenant / Device ID / ID Internal
+      Fingerprint kunci publik (jika tersedia)
       Versi aplikasi & kontrak
-      Otorisasi pertama
-      Status dan histori binding
-      [Suspend] [Revoke] [Transfer]
+      Otorisasi pertama / waktu dicabut
+      Status kuota perangkat tenant (aktif / max_devices)
+      Status dan histori binding (termasuk riwayat revoke sebelumnya)
+      Aksi kontekstual sesuai status:
+        - PENDING   : [Otorisasi] [Tangguhkan] [Tolak] [Transfer] [Cabut]
+        - ACTIVE    : [Tangguhkan] [Transfer] [Cabut]
+        - SUSPENDED : [Transfer] [Cabut]
+        - REVOKED   : [Pulihkan Perangkat]
+        - REJECTED  : [Hapus Perangkat]
 
-Revoke/transfer memerlukan autentikasi ulang, alasan, konfirmasi, dan audit.
+Aturan tombol aksi, dialog konfirmasi, dan state UI:
+- **Seluruh mutasi perangkat** (`Otorisasi`, `Tangguhkan`, `Tolak`, `Cabut`, `Transfer`, `Pulihkan Perangkat`, dan `Hapus Perangkat`) wajib meminta alasan untuk audit serta autentikasi ulang PIN administrator.
+- **Pemulihan Perangkat `REVOKED` (`[Pulihkan Perangkat]`)**:
+  - Tidak memerlukan pemindaian QR Request atau penerbitan QR Response baru.
+  - Dialog konfirmasi pemulihan menampilkan ringkasan identitas lama yang tetap dipertahankan (`product_id`, `tenant_id`, `device_id`, dan fingerprint kunci bila ada), status kelayakan lisensi/langganan dan kuota `max_devices`, penegasan bahwa riwayat revoke sebelumnya tetap tersimpan, field alasan wajib, serta input PIN.
+  - Jika hasil validasi kelayakan lisensi/identitas tidak memenuhi syarat (mis. langganan tidak aktif, kuota penuh, produk/tenant nonaktif, atau konflik binding), sistem menolak pemulihan dan menampilkan pesan error yang jelas dan dapat ditindaklanjuti di dialog/kartu aksi tanpa mengubah status `REVOKED`.
+- **Penghapusan Perangkat `REJECTED` (`[Hapus Perangkat]`)**:
+  - Tombol memakai gaya destruktif (`Error`) dan **hanya** tampil untuk perangkat berstatus `REJECTED`.
+  - Wajib menampilkan dialog konfirmasi eksplisit yang menyebut `device_id`/label, tenant terkait, dan konsekuensi: perangkat ditolak dihapus dari daftar perangkat aktif sehingga perangkat dengan identitas instalasi yang sama boleh mengajukan pendaftaran baru lewat QR Request, sedangkan data tenant, transaksi pembayaran, lisensi, histori perangkat lain, serta histori audit tetap dipertahankan. Dialog juga meminta alasan dan PIN re-auth.
+- **Loading, Error, dan Empty State**:
+  - *Loading list / detail:* tampilkan indikator progress/skeleton; saat transaksi mutasi berlangsung (`isSubmitting`), seluruh tombol aksi dan tombol dialog konfirmasi/batal dinonaktifkan dengan `CircularProgressIndicator` untuk mencegah double submit.
+  - *Error state:* kegagalan validasi lisensi/identitas, PIN salah/lockout, relasi lisensi terikat, atau kegagalan database menampilkan pesan error kontekstual tanpa stack trace dan membatalkan perubahan.
+  - *Empty state:* tampilkan empty state daftar perangkat kosong (dengan catatan bahwa perangkat masuk dari QR Request), empty state filter/pencarian kosong beserta tombol `Reset Filter`, dan state belum ada perangkat terpilih pada layout tablet (atau kembali ke daftar dengan snackbar konfirmasi pada ponsel setelah perangkat `REJECTED` dihapus).
 
 ### 4.6 Plans & Subscriptions
 

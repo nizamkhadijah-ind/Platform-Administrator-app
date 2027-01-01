@@ -150,7 +150,8 @@ Status:
 - device_id adalah identitas instalasi yang dibuat secara acak dan stabil.
 - Jangan menggunakan IMEI, nomor telepon, atau serial hardware sebagai device identity.
 - Device Registry mengikat device_id ke product_id dan tenant_id.
-- Perangkat yang dicabut tidak boleh menerima otorisasi baru.
+- Perangkat yang dicabut (`REVOKED`) tidak boleh diotorisasi ulang secara otomatis lewat QR Request; pemulihan perangkat `REVOKED` hanya dapat dilakukan melalui alur pemulihan eksplisit di UI Device Registry setelah lolos validasi identitas dan kelayakan lisensi/kuota, dengan mempertahankan riwayat pencabutan sebelumnya.
+- Perangkat berstatus `REJECTED` dapat dihapus melalui UI Device Registry dengan konfirmasi eksplisit agar perangkat dengan identitas instalasi (`device_id`) yang sama dapat mengajukan pendaftaran baru tanpa menghapus histori audit atau data domain lain.
 - Restore database tidak otomatis mengotorisasi perangkat baru.
 
 ## 8. Cakupan MVP
@@ -190,7 +191,9 @@ Aturan:
 Fungsi:
 - Melihat daftar perangkat tenant.
 - Mengotorisasi perangkat.
-- Menangguhkan atau mencabut perangkat.
+- Menangguhkan, menolak pendaftaran awal (`REJECTED`), atau mencabut (`REVOKED`) perangkat.
+- Memulihkan perangkat berstatus `REVOKED` yang memenuhi syarat melalui UI.
+- Menghapus perangkat berstatus `REJECTED` melalui UI.
 - Memproses perpindahan perangkat.
 - Melihat histori binding dan otorisasi.
 
@@ -199,6 +202,16 @@ Aturan:
 - Aktivasi perangkat baru memerlukan otorisasi Admin App.
 - Restore backup tidak melewati proses otorisasi perangkat.
 - Batas jumlah perangkat mengikuti kebijakan paket/produk.
+- **Pemulihan perangkat `REVOKED`**:
+  - Dapat dipulihkan langsung melalui UI Device Registry tanpa memerlukan QR Request atau QR Response baru.
+  - Wajib mempertahankan identitas lama secara utuh (`device_id`, fingerprint / public key SPKI, `product_id`, `tenant_id`, dan binding record lama).
+  - Wajib memvalidasi kelayakan lisensi/langganan, kuota `max_devices`, status produk/tenant aktif, serta konsistensi identitas sebelum pemulihan dijalankan; jika tidak memenuhi syarat, pemulihan ditolak.
+  - Perubahan status dicatat dalam `device_binding_history` dan `audit_events` dalam transaksi atomik; seluruh riwayat revoke sebelumnya tidak boleh dihapus.
+- **Penghapusan perangkat `REJECTED`**:
+  - Hanya perangkat berstatus `REJECTED` yang boleh dihapus dari daftar perangkat melalui UI, dan wajib menggunakan dialog konfirmasi eksplisit serta autentikasi ulang.
+  - Setelah dihapus, perangkat dengan identitas instalasi (`device_id`) yang sama boleh mengajukan pendaftaran baru (`PENDING`) melalui QR Request berikutnya.
+  - Penghapusan tidak boleh menghapus data tenant, pembayaran/transaksi, lisensi, histori perangkat lain, ataupun catatan audit.
+  - Audit penghapusan wajib dicatat dan histori audit fisik tidak boleh dihapus.
 
 ### 8.4 Paket dan Langganan
 Fungsi:
@@ -349,6 +362,12 @@ Pilih tenant → Periksa paket/langganan → Catat pembayaran → Verifikasi man
 
 ### 10.5 Recovery Administrator
 Siapkan Root Key offline → Perangkat baru membuat key → Root Key mengotorisasi key baru → Restore backup → Validasi integritas dan histori → Aktifkan perangkat administrator baru → Audit recovery.
+
+### 10.6 Pemulihan Perangkat REVOKED
+Buka Device Registry → Pilih perangkat berstatus `REVOKED` → Pilih aksi Pulihkan Perangkat (tanpa QR Request/Response baru) → Sistem memvalidasi identitas, binding lama, status produk/tenant, serta kelayakan lisensi dan kuota → Jika tidak memenuhi syarat, pemulihan ditolak dengan alasan jelas → Jika memenuhi syarat, masukkan alasan dan autentikasi ulang PIN → Konfirmasi → Status perangkat kembali `ACTIVE` dengan `device_id`, fingerprint, `product_id`, `tenant_id`, dan binding lama tetap sama → Catat histori baru di `device_binding_history` dan `audit_events` tanpa menghapus riwayat revoke sebelumnya.
+
+### 10.7 Penghapusan Perangkat REJECTED
+Buka Device Registry → Pilih perangkat berstatus `REJECTED` → Pilih aksi Hapus Perangkat → Dialog konfirmasi menampilkan identitas perangkat dan konsekuensi penghapusan → Masukkan alasan dan autentikasi ulang PIN → Sistem memvalidasi status `REJECTED` serta memastikan tidak ada lisensi atau relasi perangkat lain yang terikat → Hapus perangkat `REJECTED` dari daftar perangkat aktif sambil tetap menyimpan data tenant, transaksi, lisensi, histori perangkat lain, dan seluruh `audit_events` (termasuk audit penghapusan) → Perangkat dengan identitas instalasi yang sama kini dapat mengajukan pendaftaran baru melalui QR Request.
 
 ## 11. Prinsip Operasional
 

@@ -160,6 +160,28 @@
 - Restore database tidak otomatis mengotorisasi device baru.
 **Tes:** TC-07.
 
+#### T07-A — Penyempurnaan Device Registry: Pemulihan Perangkat REVOKED & Penghapusan Perangkat REJECTED
+**Prasyarat:** T07 lulus dan implementasi dasar Device Registry tetap dipertahankan (tidak dibangun ulang); T03 Audit Ledger dan T04 PIN re-authentication aktif; kontrak pada `docs/03-DATABASE-SCHEMA.md` dan `docs/05-API-CONTRACT.md` disepakati.
+**Target file:**
+- `data/local/entity/DatabaseEnums.kt` & `domain/model/DomainEnums.kt` (penambahan enum backward-compatible `DeviceStatus.REJECTED`, `DeviceBindingAction.REJECTED`, `DeviceBindingAction.REACTIVATED`)
+- `data/local/dao/DeviceDao.kt`, `data/local/dao/DeviceBindingHistoryDao.kt`, `data/local/dao/LicenseRecordDao.kt`
+- `domain/repository/DeviceRepository.kt` & `data/repository/DeviceRepositoryImpl.kt`
+- `domain/usecase/device/DeviceRegistryUseCases.kt`, `domain/usecase/device/DeviceRegistryPolicy.kt`, `domain/usecase/device/DeviceAuditActions.kt`
+- `feature/devices/DevicesUiState.kt`, `feature/devices/DevicesViewModel.kt`, `feature/devices/DevicesScreen.kt`, `feature/devices/DeviceDetailPane.kt`, `feature/devices/DeviceDialogs.kt`, `feature/devices/DeviceBadges.kt`
+- `app/src/main/res/values/strings.xml`
+- Unit test & Robolectric UI test Device Registry (`DeviceRegistryUnitTest.kt`, test UI perangkat)
+**Acceptance Criteria:**
+- Perangkat `REVOKED` dapat dipulihkan melalui UI Device Registry tanpa membutuhkan QR Request/Response baru.
+- Pemulihan mempertahankan `device_id`, fingerprint / `signing_public_key_spki_b64`, `product_id`, `tenant_id`, serta binding lama (`devices.id`) tetap sama.
+- Pemulihan wajib memvalidasi kelayakan identitas, binding aktif produk/tenant, serta kelayakan lisensi/langganan dan kuota `max_devices` sebelum commit; jika tidak memenuhi syarat, pemulihan ditolak fail-closed tanpa mengubah status `REVOKED`.
+- Pemulihan meminta alasan dan re-auth PIN, lalu mencatat `device_binding_history` (`REACTIVATED`) dan `audit_events` (`DEVICE_RECOVERED`) dalam satu transaksi atomik tanpa menghapus riwayat revoke sebelumnya.
+- Perangkat `PENDING` yang belum memiliki lisensi dapat ditandai `REJECTED` dengan alasan, re-auth PIN, `device_binding_history`, dan audit.
+- Perangkat berstatus `REJECTED` dapat dihapus melalui UI dengan dialog konfirmasi eksplisit, alasan, dan re-auth PIN; perangkat berstatus selain `REJECTED` atau yang masih berelasi dengan `license_records`/transfer perangkat lain ditolak.
+- Setelah perangkat `REJECTED` dihapus, perangkat dengan identitas instalasi (`device_id`) yang sama boleh mengajukan pendaftaran baru (`PENDING`) melalui QR Request.
+- Penghapusan perangkat `REJECTED` tidak menghapus data `tenants`, transaksi/pembayaran, `license_records`, histori perangkat lain, ataupun catatan `audit_events` secara fisik; event audit penghapusan (`DEVICE_DELETED`) tercatat permanen.
+- State UI tombol aksi kontekstual, dialog konfirmasi, loading/disabled saat submit, error validasi/operasional, dan empty state pasca penghapusan tertangani sesuai `docs/04-UI-UX-DESIGN.md`.
+**Tes:** TC-07 (termasuk TC-07A).
+
 ### T08 — Plans, Entitlements, and Subscription Lifecycle
 **Prasyarat:** T06 lulus; T03 audit tersedia.
 **Target file:**

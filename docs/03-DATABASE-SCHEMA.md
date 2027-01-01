@@ -16,7 +16,7 @@
 - Boolean disimpan INTEGER 0/1.
 - Enum disimpan sebagai TEXT dengan validasi domain.
 - Foreign key aktif; penghapusan berantai untuk histori finansial/lisensi dilarang.
-- Record historis menggunakan status/revocation, bukan hard delete.
+- Record historis menggunakan status/revocation, bukan hard delete (pengecualian tunggal yang terkontrol hanya untuk penghapusan row perangkat berstatus `REJECTED` pada tabel `devices` guna mengizinkan pendaftaran ulang identitas instalasi yang sama, dengan tetap mempertahankan seluruh data domain lain dan histori audit secara fisik).
 - Seluruh tabel memiliki created_at; tabel mutable memiliki updated_at.
 - Semua perubahan yang memengaruhi hak, pembayaran, perangkat, lisensi, kredit, atau audit dilakukan dalam transaksi Room.
 
@@ -84,14 +84,18 @@ Identitas instalasi aplikasi produk, status otorisasi, dan public-key identity p
 | app_version | TEXT | nullable |
 | contract_version | TEXT | nullable |
 | signing_public_key_spki_b64 | TEXT | nullable untuk perangkat lama/non-POS; public key ECDSA P-256 X.509 SPKI, bukan private key. Fingerprint SHA-256 dihitung dari SPKI saat validasi, tidak disimpan terpisah. |
-| status | TEXT | PENDING / ACTIVE / SUSPENDED / REVOKED |
+| status | TEXT | PENDING / ACTIVE / SUSPENDED / REJECTED / REVOKED |
 | first_seen_at | INTEGER | nullable |
 | authorized_at | INTEGER | nullable |
 | revoked_at | INTEGER | nullable |
 | created_at | INTEGER | NOT NULL |
 | updated_at | INTEGER | NOT NULL |
 
-Constraint: UNIQUE(product_id, tenant_id, device_id). Validasi bahwa tenant.product_id sama dengan devices.product_id. Jangan gunakan IMEI/serial hardware. Device yang revoked tidak boleh menerima otorisasi baru tanpa proses reactivation eksplisit.
+Constraint: UNIQUE(product_id, tenant_id, device_id). Validasi bahwa tenant.product_id sama dengan devices.product_id. Jangan gunakan IMEI/serial hardware. Penambahan nilai enum `REJECTED` pada kolom `TEXT` bersifat backward-compatible tanpa mengubah nama tabel/kolom maupun memerlukan migrasi destruktif.
+
+Aturan siklus hidup & retensi perangkat:
+- **Pemulihan perangkat `REVOKED`:** Perangkat berstatus `REVOKED` tidak dapat diotorisasi ulang otomatis lewat QR Request, tetapi dapat dipulihkan secara eksplisit melalui UI Device Registry tanpa QR Request/Response baru. Pemulihan wajib mempertahankan row `devices.id`, `device_id`, `product_id`, `tenant_id`, `signing_public_key_spki_b64` (beserta fingerprint SHA-256 yang dihitung darinya), dan `first_seen_at` yang sama. Pemulihan hanya boleh mengembalikan `status = ACTIVE` (memperbarui `authorized_at` dan `updated_at`) setelah lolos validasi identitas, binding aktif produk/tenant, dan kelayakan lisensi/kuota. Nilai `revoked_at` historis maupun seluruh baris `REVOKED` sebelumnya di `device_binding_history` dan `audit_events` tidak boleh dihapus.
+- **Penghapusan perangkat `REJECTED`:** Hanya perangkat dengan `status = REJECTED` yang boleh dihapus dari tabel `devices` melalui UI dengan dialog konfirmasi dan autentikasi ulang. Sebelum menghapus, transaksi wajib memverifikasi tidak ada `license_records.device_id_ref` dan tidak ada `device_binding_history.related_device_id_ref` milik perangkat lain yang menunjuk ke `devices.id` perangkat tersebut (`ForeignKey.RESTRICT`). Setelah row `devices` `REJECTED` dihapus, constraint `UNIQUE(product_id, tenant_id, device_id)` tidak lagi memblokir pendaftaran baru bagi `device_id` yang sama. Penghapusan ini dilarang menghapus data `tenants`, `payments`, `payment_allocations`, `subscriptions`, `license_records`, `issuance_requests`, `credit_lots`, `credit_ledger`, histori perangkat lain, atau `audit_events`.
 
 Aturan kunci POS:
 - Hanya public key SPKI disimpan; fingerprint SHA-256 dihitung dari SPKI saat setiap validasi. Private key POS tetap non-exportable di Android Keystore.
@@ -108,14 +112,17 @@ Histori binding dan perpindahan perangkat.
 | id | TEXT | PK UUID |
 | device_id_ref | TEXT | NOT NULL FK devices.id; perangkat asal/objek histori |
 | related_device_id_ref | TEXT | nullable FK devices.id; perangkat pengganti/tujuan pada transfer |
-| action | TEXT | REGISTERED / AUTHORIZED / SUSPENDED / REVOKED / TRANSFERRED |
+| action | TEXT | REGISTERED / AUTHORIZED / SUSPENDED / REJECTED / REVOKED / REACTIVATED / TRANSFERRED |
 | previous_status | TEXT | nullable |
 | new_status | TEXT | NOT NULL |
 | reason | TEXT | NOT NULL |
 | occurred_at | INTEGER | NOT NULL |
 | audit_id | TEXT | nullable FK audit_events.id |
 
-Tidak dihapus selama histori perangkat masih disimpan. Transfer dicatat pada perangkat asal dengan related_device_id_ref menuju perangkat pengganti; perangkat asal dicabut dan perangkat tujuan didaftarkan/diotorisasi dalam satu transaksi. Simpan event REGISTERED/AUTHORIZED untuk perangkat tujuan. Validasi batas perangkat aktif sebelum commit.
+Penambahan nilai enum `REJECTED` dan `REACTIVATED` pada kolom `TEXT` bersifat backward-compatible tanpa mengubah struktur tabel/kolom yang sudah berjalan.
+- **Pada pemulihan perangkat `REVOKED`:** tambahkan entri baru (`action = REACTIVATED`, `previous_status = REVOKED`, `new_status = ACTIVE`, `reason`, `occurred_at`, `audit_id`) secara append-only; entri `REVOKED` atau `TRANSFERRED` sebelumnya wajib tetap tersimpan utuh dan tidak boleh dihapus.
+- **Pada transfer:** dicatat pada perangkat asal dengan `related_device_id_ref` menuju perangkat pengganti; perangkat asal dicabut dan perangkat tujuan didaftarkan/diotorisasi dalam satu transaksi. Simpan event `REGISTERED`/`AUTHORIZED`/`TRANSFERRED` untuk perangkat tujuan. Validasi batas perangkat aktif sebelum commit.
+- **Pada penghapusan perangkat `REJECTED`:** histori perangkat aktif/suspended/revoked/transferred tidak pernah dihapus. Khusus perangkat `REJECTED` yang lolos pengecekan tanpa `license_records` dan tanpa referensi `related_device_id_ref` dari perangkat lain, entri `device_binding_history` milik langsung perangkat `REJECTED` tersebut (`device_id_ref = target.id`) dapat dibersihkan dalam transaksi penghapusan guna memenuhi `ForeignKey.RESTRICT` ke `devices.id`, sesudah event audit penghapusan (`audit_events`) dipastikan tersimpan. Histori milik perangkat lain wajib tetap utuh.
 
 ### 2.5 plans
 
@@ -350,7 +357,7 @@ Audit append-only untuk aksi penting.
 | previous_event_digest | TEXT | nullable |
 | event_digest | TEXT | NOT NULL |
 
-UI normal tidak menyediakan edit/delete. Digest chaining membantu deteksi perubahan tetapi bukan bukti anti-tamper sempurna jika seluruh database dikuasai penyerang; backup eksternal berkala tetap diperlukan. Jangan catat PIN, password, private key, token, atau data bukti pembayaran lengkap.
+UI normal tidak menyediakan edit/delete. Digest chaining membantu deteksi perubahan tetapi bukan bukti anti-tamper sempurna jika seluruh database dikuasai penyerang; backup eksternal berkala tetap diperlukan. Jangan catat PIN, password, private key, token, atau data bukti pembayaran lengkap. **Aturan retensi fisik:** baris pada `audit_events` tidak boleh dihapus secara fisik pada kondisi apa pun, termasuk setelah pemulihan perangkat `REVOKED` maupun penghapusan perangkat `REJECTED` (referensi `entity_id` bersifat logis `TEXT` non-FK sehingga audit tetap utuh pasca penghapusan record `REJECTED`).
 
 ### 2.16 backup_records
 
@@ -404,13 +411,14 @@ PIN plaintext tidak pernah disimpan. Gunakan verifier yang sesuai dan throttling
 - tenants 1—N payments.
 - payments 1—N payment_allocations.
 - devices 1—N license_records.
-- device_binding_history.device_id_ref menunjuk perangkat asal/objek histori; related_device_id_ref menghubungkan perangkat pengganti pada transfer.
-- subscriptions 1—N license_records.
-- issuance_requests 0..1—1 license_records.
-- tenants 1—N credit_lots.
-- credit_lots 1—N credit_ledger.
-- Seluruh domain utama dapat direferensikan audit_events melalui entity_type/entity_id.
-- signing_keys direferensikan oleh license_records.key_id.
+- `device_binding_history.device_id_ref` menunjuk perangkat asal/objek histori (`ForeignKey.RESTRICT`); `related_device_id_ref` menghubungkan perangkat pengganti pada transfer (`ForeignKey.RESTRICT`).
+- `license_records.device_id_ref` menunjuk `devices.id` (`ForeignKey.RESTRICT`), sehingga perangkat yang pernah memiliki lisensi tidak pernah dapat dihapus.
+- `subscriptions 1—N license_records`.
+- `issuance_requests 0..1—1 license_records` (`issuance_requests.device_id` bertipe `TEXT` logis tanpa FK hapus ke `devices.id`, sehingga jejak request tetap utuh).
+- `tenants 1—N credit_lots`.
+- `credit_lots 1—N credit_ledger`.
+- Seluruh domain utama dapat direferensikan `audit_events` melalui `entity_type`/`entity_id` (tanpa cascade delete; audit bertahan independen jika perangkat `REJECTED` dihapus).
+- `signing_keys` direferensikan oleh `license_records.key_id`.
 
 ## 4. Pemisahan Model Hak
 
@@ -471,14 +479,15 @@ SQLite tidak dapat mengekspresikan seluruh aturan lintas tabel secara deklaratif
 - Perubahan enum harus backward-compatible dan memiliki mapping.
 - Backup mencatat schema_version; restore hanya dilakukan jika versi didukung atau ada migrasi yang teruji.
 - Jangan mengubah nama/tipe kolom yang sudah dirilis tanpa migration.
-- Tidak ada hard delete pada payment, subscription history, issuance, credit ledger, atau audit.
+- Tidak ada hard delete pada payment, subscription history, issuance, credit ledger, perangkat non-`REJECTED`, histori perangkat lain, atau audit.
 
 ## 8. Aturan Konsistensi dan Kegagalan
 
 Mutasi penting wajib berada dalam satu transaksi:
 - Verifikasi pembayaran + payment allocation + audit.
 - Aktivasi/perpanjangan subscription + license issuance + sequence + audit.
-- Otorisasi/revoke/transfer device + binding history kedua perangkat + audit.
+- Otorisasi/penangguhan/penolakan/pencabutan/pemulihan `REVOKED`/transfer device + binding history + audit.
+- Penghapusan perangkat `REJECTED`: validasi status `REJECTED` & bebas relasi lisensi/transfer perangkat lain + pencatatan `audit_events` penghapusan + pembersihan binding history milik perangkat `REJECTED` terkait + delete row `devices` dalam satu transaksi atomik.
 - Grant/consume/reversal credit + saldo hasil ledger + audit.
 - Recovery state transition + audit.
 

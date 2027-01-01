@@ -106,6 +106,18 @@
 - [ ] Simulasikan kegagalan di tengah transfer: seluruh perubahan rollback.
 - [ ] Request berikutnya dari source lama ditolak; histori menghubungkan source dan target.
 
+#### TC-07A — Pemulihan Perangkat REVOKED & Penghapusan Perangkat REJECTED (T07-A)
+- [ ] **Pemulihan `REVOKED` berhasil:** perangkat `REVOKED` pada tenant dengan produk/tenant aktif dan langganan/kuota `max_devices` memenuhi syarat dapat dipulihkan melalui UI tanpa QR Request/Response baru.
+- [ ] Pemulihan mempertahankan `devices.id`, `device_id`, `signing_public_key_spki_b64`/fingerprint, `product_id`, dan `tenant_id` tetap sama persis.
+- [ ] Pemulihan mencatat entri baru `REACTIVATED` di `device_binding_history` dan event `DEVICE_RECOVERED` di `audit_events`; riwayat `REVOKED` sebelumnya di `device_binding_history`, `revoked_at`, dan `audit_events` tetap utuh dan tidak dihapus.
+- [ ] **Penolakan pemulihan `REVOKED`:** pemulihan ditolak secara fail-closed (status tetap `REVOKED`, tanpa riwayat aktivasi baru) jika langganan tidak aktif/expired, kuota `max_devices` penuh, produk atau tenant nonaktif, model pelanggan tidak mendukung kuota, terdapat konflik binding `device_id`, alasan kosong, atau re-auth PIN gagal.
+- [ ] **Penolakan & penghapusan `REJECTED`:** perangkat `PENDING` dapat ditandai `REJECTED` dengan alasan, re-auth PIN, binding history, dan audit; tombol Hapus Perangkat hanya tampil untuk status `REJECTED`.
+- [ ] Penghapusan `REJECTED` melalui UI wajib menampilkan dialog konfirmasi yang menyebut identitas perangkat dan konsekuensinya; membatalkan dialog tidak mengubah data.
+- [ ] Penghapusan ditolak untuk perangkat berstatus `PENDING`, `ACTIVE`, `SUSPENDED`, atau `REVOKED`, serta ditolak jika masih terhubung ke `license_records` atau referensi transfer perangkat lain.
+- [ ] Penghapusan `REJECTED` yang sah tidak menghapus data tenant, pembayaran/transaksi, `license_records`, `issuance_requests`, histori perangkat lain, maupun catatan `audit_events` secara fisik; event audit penghapusan (`DEVICE_DELETED`) tercatat dan tetap dapat dicari di Audit UI.
+- [ ] **Pendaftaran ulang pasca penghapusan:** setelah perangkat `REJECTED` dihapus, QR Request baru dengan `device_id` (identitas instalasi) yang sama dapat mengajukan pendaftaran baru dan tercatat sebagai perangkat `PENDING` baru tanpa konflik duplikasi, sementara histori audit penolakan & penghapusan sebelumnya tetap tersedia.
+- [ ] **State UI:** tombol aksi disabled saat submit berlangsung (`loading`), error pemulihan/penghapusan tampil aman tanpa stack trace, dan detail beralih ke empty state / daftar setelah perangkat `REJECTED` dihapus.
+
 ### TC-08 — Plans and Subscriptions (T08)
 - [ ] Paket dapat dibuat dan divalidasi.
 - [ ] Entitlement unik per plan.
@@ -302,6 +314,8 @@
 - [ ] Pastikan history dan audit bertambah.
 - [ ] Transfer otorisasi ke device pengganti; source revoked dan target active.
 - [ ] Pastikan request baru dari device source ditolak dan target mengikuti binding baru.
+- [ ] Uji pemulihan perangkat `REVOKED` saat lisensi/kuota memenuhi syarat (berhasil tanpa QR baru, identitas & riwayat revoke lama utuh) dan saat tidak memenuhi syarat (ditolak fail-closed).
+- [ ] Uji penandaan `REJECTED`, penghapusan melalui dialog konfirmasi dengan audit tetap utuh, lalu pendaftaran ulang memakai `device_id` yang sama berhasil masuk sebagai `PENDING`.
 
 ### E2E-06 — Recovery Perangkat Administrator
 - [ ] Buat backup terenkripsi.

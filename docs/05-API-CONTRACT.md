@@ -136,11 +136,43 @@ Response: deviceRef, status, bindingStatus.
 Validasi:
 - product/tenant cocok.
 - device identity bukan IMEI/serial.
-- revoked/suspended tidak dapat diotorisasi otomatis.
+- `REVOKED`/`SUSPENDED`/`REJECTED` yang masih ada di tabel `devices` tidak dapat diotorisasi otomatis.
+- Jika perangkat `REJECTED` sudah dihapus melalui `DeleteRejectedDevice`, request pendaftaran baru berikutnya dengan identitas instalasi (`deviceId`) yang sama diperlakukan sebagai registrasi baru berstatus `PENDING`.
 
 **ChangeDeviceStatus**
-Request: deviceRef, action (SUSPEND/REVOKE/REACTIVATE bila kebijakan mengizinkan), reason, reauthenticationProof.
+Request: deviceRef, action (AUTHORIZE/SUSPEND/REJECT/REVOKE), reason, reauthenticationProof.
 Response: status, occurredAt, auditEventId.
+
+Aturan `REJECT`:
+- Hanya berlaku untuk perangkat berstatus `PENDING` (belum memiliki lisensi aktif/terbit).
+- Mengubah `devices.status` menjadi `REJECTED`, mencatat `device_binding_history` (`action = REJECTED`, `previous_status = PENDING`, `new_status = REJECTED`) serta `audit_events` (`DEVICE_REJECTED`) dalam satu transaksi atomik.
+
+**RecoverRevokedDevice**
+Request: deviceRef (`devices.id`), reason, reauthenticationProof. *(Tidak membutuhkan QR Request atau QR Response baru.)*
+Response: device (status `ACTIVE`, `deviceId`, `productId`, `tenantId`, `signingPublicKeySpkiB64`/fingerprint, dan binding lama `id` tetap identik), bindingHistoryId, occurredAt, auditEventId.
+
+Validasi pemulihan `REVOKED`:
+- `reauthenticationProof` wajib sah & belum kedaluwarsa; `reason` wajib non-kosong.
+- `device` ditemukan dan wajib berstatus `REVOKED`.
+- `product` dan `tenant` ditemukan, keduanya berstatus `ACTIVE`, dan binding `product_id`/`tenant_id` cocok persis dengan `device`.
+- Identitas & kunci lama (`device_id`, `product_id`, `tenant_id`, `signing_public_key_spki_b64`/fingerprint, dan `devices.id`) wajib dipertahankan tanpa diubah; tolak bila `device_id` bentrok dengan binding aktif lain.
+- Validasi kelayakan lisensi & kuota wajib dilakukan sebelum commit (mengikuti `DeviceRegistryPolicy.evaluateDeviceQuota`): tenant harus memiliki hak langganan aktif yang berlaku (`ACTIVE`/`TRIAL`/`GRACE` belum kedaluwarsa) dan `activeDevices + 1 <= max_devices` (model non-`STANDARD_SUBSCRIPTION` atau tanpa paket/kuota valid ditolak fail-closed).
+- Jika salah satu syarat tidak terpenuhi, pemulihan **ditolak** (status perangkat tetap `REVOKED`, tidak menambah mutasi sukses, error domain dikembalikan, dan kegagalan sensitif dicatat sesuai kebijakan audit).
+- Jika seluruh syarat lulus: dalam satu transaksi Room, ubah `devices.status = ACTIVE` (perbarui `authorized_at` & `updated_at`, tanpa menghapus `revoked_at` historis), tambahkan entri baru `device_binding_history` (`action = REACTIVATED`, `previous_status = REVOKED`, `new_status = ACTIVE`), serta catat `audit_events` (`DEVICE_RECOVERED`). Seluruh riwayat revoke sebelumnya di `device_binding_history` dan `audit_events` **tidak boleh dihapus**.
+
+**DeleteRejectedDevice**
+Request: deviceRef (`devices.id`), reason, reauthenticationProof. *(Wajib diawali dialog konfirmasi eksplisit pada UI.)*
+Response: deletedDeviceInternalId, deviceId, productId, tenantId, occurredAt, auditEventId.
+
+Validasi dan aturan penghapusan `REJECTED`:
+- `reauthenticationProof` wajib sah; konfirmasi eksplisit dan `reason` wajib tersedia.
+- `device` ditemukan dan wajib berstatus `REJECTED` (tolak `CONFLICT`/`VALIDATION_ERROR` untuk status `PENDING`, `ACTIVE`, `SUSPENDED`, atau `REVOKED`).
+- Wajib memeriksa sebelum mutasi bahwa tidak ada `license_records` dengan `device_id_ref = device.id` serta tidak ada `device_binding_history` milik perangkat lain dengan `related_device_id_ref = device.id`; jika masih ada, tolak (`CONFLICT`).
+- Operasi atomik dalam satu transaksi Room:
+  1. Catat `audit_events` (`DEVICE_DELETED`, `entity_type = devices`, `entity_id = device.id`, `outcome = SUCCESS`, metadata aman memuat snapshot `deviceId`, `productId`, `tenantId`, `previousStatus = REJECTED`, `reason`).
+  2. Bersihkan hanya entri `device_binding_history` yang milik langsung perangkat `REJECTED` tersebut (`device_id_ref = device.id`), lalu hapus row dari `devices`.
+  3. **Dilarang** menghapus data `tenants`, `payments`, `payment_allocations`, `subscriptions`, `license_records`, `issuance_requests`, `credit_lots`, `credit_ledger`, histori perangkat lain, ataupun baris `audit_events` secara fisik.
+- Pasca penghapusan, perangkat dengan `deviceId` yang sama boleh mengajukan pendaftaran baru melalui QR Request berikutnya (`RegisterOrResolveDevice` membuat record `PENDING` baru).
 
 **TransferDeviceAuthorization**
 Request: sourceDeviceRef, targetDeviceId, targetDeviceLabel?, appVersion?, contractVersion?, reason, reauthenticationProof.
@@ -154,7 +186,7 @@ Validasi transfer:
 - Jika salah satu langkah gagal, seluruh transaksi rollback; jangan ada dua perangkat aktif karena transfer parsial.
 - Transfer tidak menghapus license/issuance historis; penerbitan lisensi baru tetap mengikuti alur QR dan sequence.
 
-Error: NOT_FOUND, BINDING_MISMATCH, DEVICE_LIMIT_REACHED, RECOVERY_NOT_AUTHORIZED, CONFLICT, VALIDATION_ERROR.
+Error: NOT_FOUND, BINDING_MISMATCH, DEVICE_LIMIT_REACHED, DEVICE_NOT_AUTHORIZED, SUBSCRIPTION_INACTIVE, PRODUCT_DISABLED, ADAPTER_UNAVAILABLE, RECOVERY_NOT_AUTHORIZED, CONFLICT, VALIDATION_ERROR, STORAGE_FAILURE.
 
 ### 3.4 Plans & Subscriptions
 
@@ -286,7 +318,7 @@ Response: daftar event read-only dengan eventId, actorType/actorId, action, enti
 
 Filter mendukung entity, action, outcome, rentang waktu, dan pencarian teks lokal pada field aman. Pagination stabil berdasarkan occurredAt lalu id/eventId. Tidak ada use case edit/delete audit melalui UI.
 
-Semua mutasi administratif penting harus menghasilkan event yang dapat ditelusuri: product/tenant create-update-status, device authorize-suspend-revoke-transfer, plan/entitlement create-update-deactivate, subscription activate-renew-plan-change-expire-grace-suspend-cancel, payment verify-reject-allocation, credit grant-adjust-reversal, license issue-suspend-revoke, key lifecycle, bootstrap, PIN/recovery, backup/restore. Untuk perubahan status/konfigurasi, metadata aman menyimpan nilai before/after atau snapshot ringkas yang diperlukan untuk audit.
+Semua mutasi administratif penting harus menghasilkan event yang dapat ditelusuri: product/tenant create-update-status, device authorize-suspend-reject-revoke-recover-delete-transfer, plan/entitlement create-update-deactivate, subscription activate-renew-plan-change-expire-grace-suspend-cancel, payment verify-reject-allocation, credit grant-adjust-reversal, license issue-suspend-revoke, key lifecycle, bootstrap, PIN/recovery, backup/restore. Untuk perubahan status/konfigurasi, metadata aman menyimpan nilai before/after atau snapshot ringkas yang diperlukan untuk audit. Seluruh entri `audit_events` bersifat append-only dan tidak pernah dihapus secara fisik meskipun perangkat `REJECTED` dihapus dari `devices`.
 
 ### 3.10 Backup & Recovery
 
