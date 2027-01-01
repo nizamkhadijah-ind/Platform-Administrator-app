@@ -44,7 +44,7 @@ Response: setupCompleted, signingKeyId, publicKeyFingerprint.
 Aturan:
 - Setup hanya sekali pada database yang belum memiliki verifier PIN dan otoritas aktif.
 - PIN dan konfirmasi harus cocok; simpan verifier salted, bukan PIN.
-- Buat key melalui SigningService/Android Keystore; private key tidak pernah keluar dari provider.
+- Bootstrap membuat keypair Administrator Signing Key recoverable ECDSA P-256 melalui JCA. Private key PKCS#8 langsung dienkripsi lokal menggunakan AES-256-GCM; kunci pembungkusnya dilindungi Android Keystore. Kunci legacy non-exportable hanya berlaku untuk identitas lama yang sudah ada.
 - Bootstrap dan penetapan state/key metadata dilakukan atomik sejauh kemampuan platform; kegagalan harus meninggalkan setup aman dan dapat diulang.
 - Setelah bootstrap, pembukaan aplikasi memerlukan PIN atau biometrik yang telah diikat ke autentikasi lokal.
 - Ubah PIN memerlukan PIN lama atau autentikasi ulang yang sah.
@@ -342,7 +342,7 @@ Baseline POS:
   - Signature request v2 (ECDSA P-256 / `SHA256withECDSA`, format DER Base64URL tanpa padding) diverifikasi terhadap `device_signing_public_key_spki_b64`.
   - `request_digest` di `IssuePosQrResponseUseCase.computeRequestDigest` dan `PosParfumAdapter.computeRequestDigest` sekarang konsisten menghash **17 field** untuk `POS_V2` dan 11 field untuk legacy/Laundry v1.
   - `request_id` adalah UUID; `challenge_id` berasal dari 32 byte `SecureRandom`, Base64URL tanpa padding; TTL maksimum 600.000 ms; `product_id` wire aktual: `pos-parfum-refill` (dipetakan kanonis ke `POS_PARFUM` di DB Admin).
-- **Keterbatasan audit lintas repository:** source code `nizamkhadijah-ind/Pos-parfum-refil` tidak tersedia di workspace ini. Apakah build RELEASE POS **selalu** memancarkan v2 (tidak pernah jatuh ke v1), perilaku injeksi `PosQrDeviceKeyStore` & `catalogMetadataProvider`, serta byte aktual public key `adm-a88d1f1c78ca` **belum dapat diverifikasi langsung dari Admin App** (`[TERHALANG MENUNGGU PERUBAHAN POS]`).
+- **Hasil pemeriksaan lintas repository:** source RELEASE POS `nizamkhadijah-ind/Pos-parfum-refil` telah diperiksa. `PlatformQrLicenseEnvironment.kt` menanam `ADMIN_KEY_ID = adm-5633038704d0` dan public key SPKI yang sesuai dengan pinning pada Admin App. Pemeriksaan ini mengonfirmasi identitas key yang dipin; pengujian QR Request/Response end-to-end pada APK RELEASE fisik tetap wajib dilakukan sebelum status interoperabilitas produksi dinyatakan lulus.
 - Format POS tidak otomatis menjadi kontrak Laundry. Kontrak Laundry tetap di Bagian 4.3 (`DISABLED_PENDING_CONTRACT`).
 
 - **Kontrak QR Response POS aktual di Admin App (`PosParfumAdapter`, `PosQrResponseCodec`, `PosCatalogKeyEnvelopeCodec`):**
@@ -355,7 +355,7 @@ Baseline POS:
 **Status Implementasi & Provisioning Trusted Public Key:**
 - `VerifiedPosTrustedKeyProvisioningGate` menggantikan bind default `PendingPosTrustedKeyProvisioningGate` di `SecurityModule` dengan penyimpanan attestation publik persisten (`SharedPreferences`, tanpa private key, tanpa perubahan schema Room v2).
 - Default tetap **fail-closed (`SIGNING_UNAVAILABLE`)** sampai operator memverifikasi kecocokan `key_id`, public key `X.509 SPKI`, dan SHA-256 fingerprint yang tertanam di POS melalui PIN re-auth + self-test `signPosCanonicalResponse` / `PosQrSignatureVerifier`.
-- **Peringatan rotasi kunci:** Build RELEASE POS masih menanam kunci tetap `adm-a88d1f1c78ca` (`SHA256withECDSA`, `X.509 SPKI`). Jika Administrator membuat/mengaktifkan key Android Keystore baru, public key tertanam pada `Pos-parfum-refil` **wajib** diperbarui dan APK POS **wajib** di-rebuild & didistribusikan ulang.
+- **Peringatan rotasi kunci:** Build RELEASE POS saat ini mem-pin `adm-5633038704d0` (`SHA256withECDSA`, `X.509 SPKI`). Jika Administrator membuat/mengaktifkan identitas signing key baru, public key tertanam pada `Pos-parfum-refil` wajib diperbarui dan APK POS wajib di-rebuild serta didistribusikan ulang sebelum menerima signature dari identitas baru.
 - `ProductRegistryPolicy` kini memakai gate berbasis prasyarat (`PosActivationPrerequisites`): `POS_PARFUM` tidak dapat diaktifkan manual; tetap tertahan sampai kontrak RELEASE `Pos-parfum-refil` terverifikasi, adapter aktif, signing key aktif tersedia, dan trusted key POS cocok. `LAUNDRY_MANAGEMENT` tetap terkunci `DISABLED_PENDING_CONTRACT`.
 
 ### 4.3 Laundry Management
@@ -534,7 +534,7 @@ Input: `validatedBackupToken`, `reauthenticationProof`.
 - Private key tidak disimpan dalam backup database `SBADM-BKP`. Untuk memulihkan identitas Administrator Signing Key recoverable yang sama, gunakan alur cadangan/pemulihan kunci terenkripsi terpisah (`SBADM-KEY`, validasi header → GCM/AAD → PKCS#8 & SPKI → challenge sign/verify → fingerprint & `key_id` → reauth PIN → konfirmasi penggantian → simpan terenkripsi lokal + audit atomik).
 
 ### Administrator Recovery
-- Pada perangkat baru, buat keypair administrator baru di Android Keystore.
+- Jika file `SBADM-KEY` valid tersedia, pulihkan pasangan kunci recoverable yang sama melalui `RecoverableSigningKeyStore`; verifikasi PKCS#8/SPKI, challenge sign/verify, `key_id`, dan fingerprint sebelum mengganti key aktif. Jika tidak ada file valid, buat keypair Administrator Signing Key recoverable baru melalui JCA dan simpan private key terenkripsi lokal dengan kunci pembungkus Android Keystore.
 - Sebelum aktivasi, pemilik wajib menyatakan perangkat lama tidak digunakan lagi dan menonaktifkannya secara operasional.
 - Root authorization harus valid, tidak kedaluwarsa, mengikat device identity dan public-key fingerprint perangkat baru, memiliki authorization ID unik, dan menolak replay.
 - Root public key tepercaya harus sudah tersedia. Bila belum, recovery lintas perangkat berstatus `RECOVERY_NOT_AUTHORIZED` dan tidak boleh diaktifkan.
