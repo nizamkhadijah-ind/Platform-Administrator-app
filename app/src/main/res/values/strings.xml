@@ -301,7 +301,7 @@
     <string name="device_action_badge_transferred">Ditransfer</string>
     <string name="device_action_badge_reactivated">Dipulihkan</string>
     <string name="device_action_badge_rejected">Ditolak</string>
-    <string name="device_revoked_immutable_note">Perangkat berstatus REVOKED tidak dapat aktif otomatis melalui QR Request. Administrator dapat memulihkan perangkat setelah validasi identitas, langganan, kuota, dan PIN tanpa menghapus riwayat pencabutan sebelumnya.</string>
+    <string name="device_revoked_status_note">Perangkat berstatus Dicabut (REVOKED) tidak aktif otomatis lewat QR Request. Anda dapat memulihkannya secara manual pada bagian Aksi Perangkat jika syarat langganan, kuota, dan binding terpenuhi.</string>
     <string name="device_rejected_banner_note">Perangkat berstatus REJECTED diblokir dari otorisasi dan penerbitan lisensi. Anda dapat menghapus rekaman perangkat ditolak ini agar perangkat dapat mendaftar ulang lewat QR Request baru.</string>
     <string name="device_binding_section_title">Identitas &amp; Binding Perangkat</string>
     <string name="device_field_product_id">product_id</string>
@@ -319,8 +319,10 @@
     <string name="device_quota_usage_value">Perangkat aktif: %1$d / %2$d</string>
     <string name="device_quota_usage_unknown">Perangkat aktif: %1$d (batas belum tersedia)</string>
     <string name="device_quota_ok_note">Kuota perangkat memenuhi entitlement langganan aktif saat ini.</string>
-    <string name="device_actions_section_title">Aksi Otorisasi Perangkat</string>
+    <string name="device_actions_section_title">Aksi Perangkat</string>
     <string name="device_actions_reauth_note">Setiap perubahan status, pemulihan, penghapusan, atau transfer wajib disertai alasan dan autentikasi ulang PIN administrator.</string>
+    <string name="device_recovery_blocked_fallback">Pemulihan perangkat saat ini terhalang oleh validasi identitas, langganan, atau kuota perangkat.</string>
+    <string name="device_delete_blocked_fallback">Penghapusan perangkat saat ini terhalang karena masih terikat pada data lisensi atau histori transfer.</string>
     <string name="device_action_authorize">Otorisasi</string>
     <string name="device_action_suspend">Tangguhkan</string>
     <string name="device_action_reject">Tolak</string>

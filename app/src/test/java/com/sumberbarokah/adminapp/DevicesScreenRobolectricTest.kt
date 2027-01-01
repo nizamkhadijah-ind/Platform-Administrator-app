@@ -1,6 +1,11 @@
 package com.sumberbarokah.adminapp
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import com.sumberbarokah.adminapp.core.security.AdministratorAuthManager
 import com.sumberbarokah.adminapp.core.ui.theme.AdminAppTheme
 import com.sumberbarokah.adminapp.domain.model.AdminSecurityState
@@ -211,8 +217,10 @@ class DevicesScreenRobolectricTest {
         composeRule.onNodeWithTag("device_card_${revokedDevice.id}").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("device_revoked_immutable_banner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("device_action_recover_button").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("device_revoked_immutable_banner").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("device_revoked_status_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_action_recover_button").assertIsDisplayed().assertIsEnabled()
+        assertTrue(composeRule.onAllNodesWithTag("device_recovery_blocker_note").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("device_action_delete_button").fetchSemanticsNodes().isEmpty())
 
         // Buka dialog Pulihkan Perangkat -> tampil kartu identitas -> konfirmasi PIN
@@ -235,7 +243,7 @@ class DevicesScreenRobolectricTest {
     }
 
     @Test
-    fun revokedDevice_whenQuotaFull_hidesRecoverButtonAndDisplaysIndonesianBlockerMessage() {
+    fun revokedDevice_whenQuotaFull_showsDisabledRecoverButtonAndDisplaysIndonesianBlockerMessage() {
         val harness = DevicesUiHarness(maxDevices = 1)
         harness.seedDevice(
             internalId = "dev-active-1",
@@ -265,14 +273,92 @@ class DevicesScreenRobolectricTest {
         composeRule.onNodeWithTag("device_card_${revokedDevice.id}").performClick()
         composeRule.waitForIdle()
 
-        assertTrue(composeRule.onAllNodesWithTag("device_action_recover_button").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithTag("device_recovery_blocker_note").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("device_revoked_immutable_banner").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("device_revoked_status_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_action_recover_button").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("device_recovery_blocker_note").assertIsDisplayed()
         composeRule.onNode(
             hasTestTag("device_recovery_blocker_note") and hasAnyDescendant(hasText("max_devices", substring = true)),
         ).assertExists()
     }
 
-    private inner class DevicesUiHarness(maxDevices: Int = 2) {
+    @Test
+    fun revokedDevice_onNarrowPhoneScreen_showsRecoverActionAndBlockerWithoutScrolling() {
+        val harness = DevicesUiHarness(maxDevices = 1)
+        harness.seedDevice(
+            internalId = "dev-active-narrow",
+            deviceId = "pos-active-narrow-1",
+            label = "Kasir Aktif",
+            status = DeviceStatus.ACTIVE,
+        )
+        val revokedDevice = harness.seedDevice(
+            internalId = "dev-rev-narrow",
+            deviceId = "pos-rev-narrow-1",
+            label = "Kasir Sempit Dicabut",
+            status = DeviceStatus.REVOKED,
+            revokedAt = nowMs - 30_000L,
+        )
+        val viewModel = harness.createViewModel()
+
+        composeRule.setContent {
+            AdminAppTheme {
+                Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                    DevicesScreen(
+                        viewModel = viewModel,
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("device_card_${revokedDevice.id}").performClick()
+        composeRule.waitForIdle()
+
+        // Pada layar HP sempit (360x640), banner, tombol Pulihkan Perangkat, dan alasan penghalang terlihat langsung tanpa scroll jauh
+        composeRule.onNodeWithTag("device_revoked_status_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_action_recover_button").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("device_recovery_blocker_note").assertIsDisplayed()
+    }
+
+    @Test
+    fun rejectedDevice_whenBlockedByLicense_showsDisabledDeleteButtonAndBlockerMessage() {
+        val harness = DevicesUiHarness(licenseCountPerDevice = 2)
+        val rejectedDevice = harness.seedDevice(
+            internalId = "dev-rej-blocked",
+            deviceId = "pos-rej-blocked-1",
+            label = "Kasir Ditolak Berlisensi",
+            status = DeviceStatus.REJECTED,
+        )
+        val viewModel = harness.createViewModel()
+
+        composeRule.setContent {
+            AdminAppTheme {
+                Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                    DevicesScreen(
+                        viewModel = viewModel,
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("device_card_${rejectedDevice.id}").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("device_rejected_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_action_delete_button").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag("device_delete_blocker_note").assertIsDisplayed()
+        composeRule.onNode(
+            hasTestTag("device_delete_blocker_note") and hasAnyDescendant(hasText("rekaman lisensi", substring = true)),
+        ).assertExists()
+    }
+
+    private inner class DevicesUiHarness(
+        maxDevices: Int = 2,
+        private val licenseCountPerDevice: Int = 0,
+    ) {
         private val pinPolicy = PinSecurityPolicy()
         private val product = Product(
             id = "prod-pos",
@@ -391,7 +477,7 @@ class DevicesScreenRobolectricTest {
             override suspend fun getMaxSequenceForBinding(productId: String, tenantId: String, deviceIdRef: String) = DomainResult.Success(0L)
             override fun observeAllLicenses() = MutableStateFlow(emptyList<LicenseRecord>())
             override suspend fun countLicenses() = DomainResult.Success(0)
-            override suspend fun countLicensesForDevice(deviceIdRef: String) = DomainResult.Success(0)
+            override suspend fun countLicensesForDevice(deviceIdRef: String) = DomainResult.Success(licenseCountPerDevice)
             override suspend fun recordIssuanceRequest(request: IssuanceRequest) = DomainResult.Success(Unit)
             override suspend fun getIssuanceRequest(productId: String, requestId: String) = DomainResult.Success(null)
             override fun observeAllIssuanceRequests() = MutableStateFlow(emptyList<IssuanceRequest>())
