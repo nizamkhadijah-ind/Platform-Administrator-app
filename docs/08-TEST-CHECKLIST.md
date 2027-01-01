@@ -396,3 +396,17 @@ Rilis MVP hanya dapat dinyatakan siap bila:
 - [ ] P2C-13 — CI membuktikan build dan unit tests; keberhasilan build saja bukan bukti interoperabilitas E2E.
 - [ ] P2C-14 — Uji fisik: Admin scan request POS → tampilkan pairing code → operator cocokkan → Admin issue response → POS menerapkan response.
 - [ ] P2C-15 — Laundry tetap DISABLED_PENDING_CONTRACT dan tidak dapat menerbitkan response melalui adapter POS.
+
+
+#### TC-06A — Pemulihan Tenant CLOSED (T06-A)
+- [ ] QR inspect untuk tenant CLOSED menolak dengan error TENANT_CLOSED dan tidak mengubah data.
+- [ ] Proses QR binding untuk tenant CLOSED menolak dengan error TENANT_CLOSED; tidak membuat device/issuance dan tidak membuka tenant otomatis.
+- [ ] Aksi Buka Kembali hanya tersedia pada detail tenant CLOSED.
+- [ ] Alasan kosong ditolak; PIN salah/lockout ditolak; status tetap CLOSED.
+- [ ] Pemulihan berhasil mengubah CLOSED menjadi ACTIVE setelah PIN valid dan alasan terisi.
+- [ ] tenant_id, centralBusinessId, product_id, customer_model, dan identitas tenant tetap sama.
+- [ ] Audit TENANT_REOPENED memuat aktor, waktu, alasan, status sebelum CLOSED dan sesudah ACTIVE; PIN/secret tidak tersimpan.
+- [ ] Simulasi kegagalan audit menyebabkan rollback status tenant.
+- [ ] Tenant ACTIVE/SUSPENDED tidak dapat dipulihkan melalui use case khusus; ChangeTenantStatus umum tetap tidak dapat membuka CLOSED.
+- [ ] Setelah tenant ACTIVE, QR Request valid dapat membuat device PENDING hanya jika binding, kunci, lisensi, entitlement, dan kuota lolos.
+- [ ] Daftar, detail, filter, dan laporan menampilkan CLOSED sebagai label Indonesia “Ditutup”.
