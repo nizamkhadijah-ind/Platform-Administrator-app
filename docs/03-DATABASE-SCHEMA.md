@@ -514,3 +514,14 @@ Jika signing gagal, rollback transaksi issuance. Jika audit gagal untuk mutasi k
 - Foreign key, unique constraint, index, transaksi, dan migration rule ditentukan.
 - Secret private key dan password tidak disimpan di database.
 - Detail kontrak yang belum diketahui ditandai pending, bukan ditebak.
+
+
+## 2.2-A Siklus Hidup Tenant CLOSED (tanpa perubahan skema)
+
+Kolom `tenants.status` yang sudah ada (`ACTIVE / SUSPENDED / CLOSED`) mencukupi; tidak menambah tabel atau kolom untuk MVP.
+
+- `CLOSED -> ACTIVE` hanya boleh dilakukan oleh use case khusus `ReopenClosedTenant`, bukan oleh `ChangeTenantStatus` umum.
+- Operasi wajib berada dalam satu transaksi Room: validasi status saat ini masih CLOSED, validasi identitas tenant tetap konsisten, autentikasi ulang PIN dilakukan sebelum mutasi, update status + updated_at, lalu tulis audit event `TENANT_REOPENED` dengan status sebelum/sesudah dan alasan.
+- Audit memakai tabel `audit_events` yang sudah ada; jangan menghapus atau menimpa event penutupan sebelumnya.
+- Tidak ada kolom `reopened_at` atau `reopen_reason` baru pada MVP; waktu/alasan/aktor tercatat di audit ledger.
+- Kegagalan menulis audit harus membatalkan perubahan status. Jangan melakukan auto-reopen saat resolve QR.
